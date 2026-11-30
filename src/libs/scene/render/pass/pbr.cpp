@@ -42,6 +42,7 @@ void PBRRenderPass::draw(Mesh &mesh,
             locals.reset();
             locals.model = transform;
             locals.modelInv = transformInv;
+            locals.prevModel = material.prevTransform.value_or(transform);
             applyMaterialToLocals(material, locals);
         });
         mesh.draw(_statistic);
@@ -153,6 +154,12 @@ int PBRRenderPass::materialFeatureMask(const Material &material) const {
     if (material.forceGlow) {
         mask |= UniformsFeatureFlags::forceglow;
     }
+    if (material.skinTone) {
+        mask |= UniformsFeatureFlags::skintone;
+    }
+    if (material.relief) {
+        mask |= UniformsFeatureFlags::relief;
+    }
     return mask;
 }
 
@@ -167,10 +174,13 @@ void PBRRenderPass::drawSkinned(Mesh &mesh,
             locals.featureMask |= UniformsFeatureFlags::skin;
             locals.model = transform;
             locals.modelInv = transformInv;
+            locals.prevModel = material.prevTransform.value_or(transform);
             applyMaterialToLocals(material, locals);
         });
-        _uniforms.setBones([&bones](auto &b) {
+        _uniforms.setBones([&bones, &material](auto &b) {
             std::memcpy(b.bones, &bones[0], kMaxBones * sizeof(glm::mat4));
+            const auto &prev = material.prevBones ? *material.prevBones : bones;
+            std::memcpy(b.prevBones, &prev[0], kMaxBones * sizeof(glm::mat4));
         });
         mesh.draw(_statistic);
     });
@@ -187,6 +197,7 @@ void PBRRenderPass::drawDangly(Mesh &mesh,
             locals.featureMask |= UniformsFeatureFlags::dangly;
             locals.model = transform;
             locals.modelInv = transformInv;
+            locals.prevModel = material.prevTransform.value_or(transform);
             applyMaterialToLocals(material, locals);
         });
         _uniforms.setDangly(positions);
@@ -205,6 +216,7 @@ void PBRRenderPass::drawSaber(Mesh &mesh,
             locals.featureMask |= UniformsFeatureFlags::saber;
             locals.model = transform;
             locals.modelInv = transformInv;
+            locals.prevModel = material.prevTransform.value_or(transform);
             applyMaterialToLocals(material, locals);
         });
         program.setUniform("uSaberTrailEnd", trailEnd);

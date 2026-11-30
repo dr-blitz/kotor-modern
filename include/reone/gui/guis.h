@@ -57,6 +57,8 @@ public:
 
     /** Advances the clock every GUI shares (GUIClock), once a frame, by dt seconds. */
     virtual void updateClock(float dt) = 0;
+    /** Reapplies every live GUI's layout after a layout option changed. */
+    virtual void refreshLayout() = 0;
     /** The interface's one tooltip, which every GUI made here drives. */
     virtual Tooltip &tooltip() = 0;
 };
@@ -115,6 +117,10 @@ public:
 
     void updateClock(float dt) override {
         _clock.update(dt);
+    }
+
+    void refreshLayout() override {
+        forEachGUI([](IGUI &gui) { gui.refreshLayout(); });
     }
 
 private:

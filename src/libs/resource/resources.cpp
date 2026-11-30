@@ -125,7 +125,8 @@ std::string describe(const ResourceSourceRef &source) {
         {ResourceOwner::SaveSlot, "save slot"},
         {ResourceOwner::ActiveModule, "module"},
         {ResourceOwner::ActiveModuleState, "module state"},
-        {ResourceOwner::TemporaryDiscovery, "module being prepared"}};
+        {ResourceOwner::TemporaryDiscovery, "module being prepared"},
+        {ResourceOwner::Mod, "mod"}};
     auto text = forms.at(source.form) + " " + (source.path.empty() ? std::string("in memory") : source.path.string());
     text += " (";
     if (source.bucket) {

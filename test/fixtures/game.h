@@ -594,6 +594,47 @@ public:
         return commands.find(name) != commands.end();
     }
 
+    void executeLine(std::string_view line) override {
+        std::vector<std::string> tokens;
+        std::string token;
+        for (char c : line) {
+            if (c == ' ' || c == '\t') {
+                if (!token.empty()) {
+                    tokens.push_back(std::move(token));
+                    token.clear();
+                }
+                continue;
+            }
+            token += c;
+        }
+        if (!token.empty()) {
+            tokens.push_back(std::move(token));
+        }
+        if (tokens.empty()) {
+            return;
+        }
+        std::string name = tokens.front();
+        tokens.erase(tokens.begin());
+        execute(name, std::move(tokens));
+    }
+
+    std::vector<CommandInfo> commandInfos() const override {
+        std::vector<CommandInfo> infos;
+        for (const auto &[name, command] : commands) {
+            infos.push_back(CommandInfo {name, command.description});
+        }
+        return infos;
+    }
+
+    std::string outputText() override {
+        std::string text;
+        for (const std::string &line : lines) {
+            text += line;
+            text += '\n';
+        }
+        return text;
+    }
+
     void execute(
         const std::string &name,
         std::vector<std::string> arguments = {}) {

@@ -41,6 +41,8 @@ struct GameOptions {
     MouseOptions mouse;
     /** The other switches of the Gameplay panel. */
     GameplayOptions gameplay;
+    /** The follow camera's feel. */
+    CameraOptions camera;
     /** The movies the main menu's movie list offers beyond those it always shows. */
     MoviesShown moviesShown;
     /** The planet groups of the main menu's music list that are open, one bit each (TSL). */
@@ -53,6 +55,10 @@ struct GameOptions {
     int gameCompleted {0};
     std::array<KeybindOptions, 1> keybinds;
     std::filesystem::path configurationPath; // Empty for embedded/test hosts.
+    /// Folder whose subfolders are load-order mods. Mounted, never written.
+    std::filesystem::path modsRoot;
+    /// The load order, next to the configuration by default.
+    std::filesystem::path modsFile;
 
     KeybindOptions &activeKeybinds() {
         return keybinds.at(activeKeybindsIndex);

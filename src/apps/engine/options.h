@@ -41,6 +41,9 @@ struct Options {
      */
     std::string commandsFile;
 
+    /** Write a Chrome trace of frame times here; empty is off. */
+    std::string frameTracePath;
+
     std::unique_ptr<game::OptionsView> toView() {
         return std::make_unique<game::OptionsView>(game, graphics, audio);
     }

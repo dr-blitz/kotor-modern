@@ -17,6 +17,8 @@
 
 #include "reone/scene/node/mesh.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include "reone/graphics/context.h"
@@ -406,6 +408,23 @@ void MeshSceneNode::addMainTexture(Material &material, Texture &texture) const {
     }
 }
 
+// Human skin is drawn as a mesh of its own only on creature heads: named p_<name>h<nn> for companions and
+// NPCs (p_bastilah04) and p<m|f>h<...> for player heads. Bodies (p_bastilabb01) are clothing and armour.
+// shortcut: alien, droid and unusually named heads get no subsurface term; upgrade by flagging them in the
+// appearance data once a creature knows its head.
+bool MeshSceneNode::isSkinTone() const {
+    if (_model.usage() != ModelUsage::Creature || !_modelNode.isSkinMesh() || !_nodeTextures.diffuse) {
+        return false;
+    }
+    std::string name = _nodeTextures.diffuse->name();
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+    size_t n = name.size();
+    bool npcHead = n > 5 && name.compare(0, 2, "p_") == 0 && name[n - 3] == 'h' && isDigit(name[n - 2]) && isDigit(name[n - 1]);
+    bool playerHead = n > 3 && name[0] == 'p' && (name[1] == 'm' || name[1] == 'f') && name[2] == 'h';
+    return npcHead || playerHead;
+}
+
 void MeshSceneNode::render(IRenderPass &pass) {
     if (_projectedBeam) {
         renderProjectedBeam(pass);
@@ -455,6 +474,9 @@ void MeshSceneNode::render(IRenderPass &pass) {
         material.selfIllumColor += *hilite;
     }
     material.staticObject = _static;
+    material.skinTone = isSkinTone();
+    // Diffuse-derived relief suits level geometry; on creatures it shifts alpha-tested hair and painted eyes.
+    material.relief = _model.usage() == ModelUsage::Room || _model.usage() == ModelUsage::Placeable;
     if (_sceneGraph.hasShadowLight() && isReceivingShadows(_model, *this)) {
         material.affectedByShadows = true;
     }
@@ -503,11 +525,34 @@ void MeshSceneNode::renderBumpedOutShell(IRenderPass &pass, Texture &texture, fl
     drawWithMaterial(pass, material);
 }
 
+// A mesh that moved further than this in one frame was teleported, not walked.
+static constexpr float kTeleportDistance = 10.0f;
+
 void MeshSceneNode::drawWithMaterial(IRenderPass &pass, Material &material) {
     auto mesh = _modelNode.mesh();
+
+    // Motion vectors: the previous frame's pose, or this frame's (no motion) for a first draw or a teleport.
+    // shortcut: a node unseen for several frames keeps its last pose as "previous"; upgrade with a frame
+    // counter on the scene graph if a stale pose smears a node that reappears.
+    bool track = material.shellOffset == 0.0f &&
+                 (material.type == MaterialType::OpaqueModel || material.type == MaterialType::TransparentModel);
+    bool havePrev = track && _hasPrevPose &&
+                    glm::distance(glm::vec3(_prevAbsTransform[3]), glm::vec3(_absTransform[3])) < kTeleportDistance;
+    if (track) {
+        material.prevTransform = havePrev ? _prevAbsTransform : _absTransform;
+        _prevAbsTransform = _absTransform;
+        _hasPrevPose = true;
+    }
+
     if (_modelNode.isSkinMesh()) {
         auto bones = buildSkinBoneTransforms();
-        pass.drawSkinned(*mesh->mesh, material, _absTransform, _absTransformInv, std::move(bones));
+        if (havePrev && !_prevBones.empty()) {
+            material.prevBones = &_prevBones;
+        }
+        pass.drawSkinned(*mesh->mesh, material, _absTransform, _absTransformInv, bones);
+        if (track) {
+            _prevBones = std::move(bones);
+        }
     } else if (_modelNode.isDanglymesh()) {
         std::vector<glm::vec4> positions;
         positions.reserve(_dangly.vertices.size());

@@ -1,0 +1,122 @@
+/*
+ * Copyright (c) 2026 The reone project contributors
+ * Copyright (c) 2026 dr-blitz
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <string>
+#include <vector>
+
+#include "optionsparser.h"
+
+namespace {
+
+class TemporaryWorkingDirectory {
+public:
+    TemporaryWorkingDirectory() :
+        _original(std::filesystem::current_path()),
+        _path(_original /
+              (".options-parser-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))) {
+        std::filesystem::create_directories(_path);
+        std::filesystem::current_path(_path);
+    }
+
+    ~TemporaryWorkingDirectory() {
+        std::error_code error;
+        std::filesystem::current_path(_original, error);
+        std::filesystem::remove_all(_path, error);
+    }
+
+    void writeConfig(const std::string &contents) const {
+        std::ofstream config(_path / "reone.cfg", std::ios::binary);
+        config << contents;
+    }
+
+private:
+    std::filesystem::path _original;
+    std::filesystem::path _path;
+};
+
+std::unique_ptr<reone::Options> parseOptions(std::vector<std::string> arguments) {
+    std::vector<char *> argv;
+    argv.reserve(arguments.size());
+    for (auto &argument : arguments) {
+        argv.push_back(argument.data());
+    }
+    reone::OptionsParser parser(static_cast<int>(argv.size()), argv.data());
+    return parser.parse();
+}
+
+} // namespace
+
+TEST(OptionsParser, reads_bloom_values_from_command_line) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    const auto options = parseOptions({
+        "engine",
+        "--bloom", "1",
+        "--bloom-threshold", "1.2",
+        "--bloom-intensity", "0.4",
+    });
+
+    EXPECT_TRUE(options->graphics.bloom);
+    EXPECT_FLOAT_EQ(1.2f, options->graphics.bloomThreshold);
+    EXPECT_FLOAT_EQ(0.4f, options->graphics.bloomIntensity);
+}
+
+TEST(OptionsParser, reads_bloom_values_from_configuration_without_command_line_flags) {
+    TemporaryWorkingDirectory workingDirectory;
+    workingDirectory.writeConfig("bloom=1\nbloom_threshold=1.2\nbloom_intensity=0.4\n");
+
+    const auto options = parseOptions({"engine"});
+
+    EXPECT_TRUE(options->graphics.bloom);
+    EXPECT_FLOAT_EQ(1.2f, options->graphics.bloomThreshold);
+    EXPECT_FLOAT_EQ(0.4f, options->graphics.bloomIntensity);
+}
+
+TEST(OptionsParser, non_finite_bloom_values_use_safe_defaults_and_finite_values_clamp) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    const auto options = parseOptions({
+        "engine",
+        "--bloom-threshold", "nan",
+        "--bloom-intensity", "inf",
+    });
+
+    EXPECT_FLOAT_EQ(0.8f, options->graphics.bloomThreshold);
+    EXPECT_FLOAT_EQ(0.25f, options->graphics.bloomIntensity);
+
+    const auto clamped = parseOptions({
+        "engine",
+        "--bloom-threshold", "9.0",
+        "--bloom-intensity", "-1.0",
+    });
+
+    EXPECT_FLOAT_EQ(2.0f, clamped->graphics.bloomThreshold);
+    EXPECT_FLOAT_EQ(0.0f, clamped->graphics.bloomIntensity);
+}
+
+TEST(OptionsParser, command_line_bloom_values_outrank_configuration) {
+    TemporaryWorkingDirectory workingDirectory;
+    workingDirectory.writeConfig("bloom=0\nbloom_threshold=1.8\nbloom_intensity=0.9\n");
+
+    const auto options = parseOptions({
+        "engine",
+        "--bloom", "1",
+        "--bloom-threshold", "1.2",
+        "--bloom-intensity", "0.4",
+    });
+
+    EXPECT_TRUE(options->graphics.bloom);
+    EXPECT_FLOAT_EQ(1.2f, options->graphics.bloomThreshold);
+    EXPECT_FLOAT_EQ(0.4f, options->graphics.bloomIntensity);
+}

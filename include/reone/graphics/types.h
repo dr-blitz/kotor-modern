@@ -187,6 +187,12 @@ struct TextureUnits {
 
     static constexpr int envMapCube = 19;
     static constexpr int shadowMapCube = 20;
+
+    // Modern lighting bounce light
+
+    static constexpr int velocity = 21;
+    static constexpr int giHistory = 22;
+    static constexpr int gi = 23;
 };
 
 // MDL

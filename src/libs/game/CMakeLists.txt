@@ -18,6 +18,7 @@ set(GAME_SOURCE_DIR ${CMAKE_SOURCE_DIR}/src/libs/game)
 
 set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/menupresentation.h
+    ${GAME_INCLUDE_DIR}/outfit.h
     ${GAME_INCLUDE_DIR}/action.h
     ${GAME_INCLUDE_DIR}/action/appear.h
     ${GAME_INCLUDE_DIR}/action/attackobject.h
@@ -466,6 +467,8 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/ingamehost.cpp
     ${GAME_SOURCE_DIR}/gui/ingame.cpp
     ${GAME_SOURCE_DIR}/gui/loadscreen.cpp
+    ${GAME_SOURCE_DIR}/gui/modern/modernpanel.cpp
+    ${GAME_SOURCE_DIR}/gui/modern/modernpanel.h
     ${GAME_SOURCE_DIR}/presentationgui.cpp
     ${GAME_SOURCE_DIR}/gui.cpp
     ${GAME_SOURCE_DIR}/gui/mainmenu.cpp
@@ -508,6 +511,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/object/trap.cpp
     ${GAME_SOURCE_DIR}/object/trigger.cpp
     ${GAME_SOURCE_DIR}/object/waypoint.cpp
+    ${GAME_SOURCE_DIR}/outfit.cpp
     ${GAME_SOURCE_DIR}/party.cpp
     ${GAME_SOURCE_DIR}/pazaak.cpp
     ${GAME_SOURCE_DIR}/pazaaksession.cpp
@@ -539,7 +543,7 @@ add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(game PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
 set_target_properties(game PROPERTIES DEBUG_POSTFIX "d")
 target_precompile_headers(game PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
-target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui)
+target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui ${Boost_JSON_LIBRARY})
 
 if(MSVC)
     target_compile_options(game PRIVATE /bigobj)

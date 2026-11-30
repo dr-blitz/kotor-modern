@@ -94,6 +94,7 @@ set(RESOURCE_HEADERS
     ${RESOURCE_INCLUDE_DIR}/provider/textures.h
     ${RESOURCE_INCLUDE_DIR}/provider/visibilities.h
     ${RESOURCE_INCLUDE_DIR}/provider/walkmeshes.h
+    ${RESOURCE_INCLUDE_DIR}/modsettings.h
     ${RESOURCE_INCLUDE_DIR}/resource.h
     ${RESOURCE_INCLUDE_DIR}/resources.h
     ${RESOURCE_INCLUDE_DIR}/resref.h
@@ -116,6 +117,7 @@ set(RESOURCE_SOURCES
     ${RESOURCE_SOURCE_DIR}/container/rim.cpp
     ${RESOURCE_SOURCE_DIR}/di/module.cpp
     ${RESOURCE_SOURCE_DIR}/director.cpp
+    ${RESOURCE_SOURCE_DIR}/modsettings.cpp
     ${RESOURCE_SOURCE_DIR}/format/2dareader.cpp
     ${RESOURCE_SOURCE_DIR}/format/2dawriter.cpp
     ${RESOURCE_SOURCE_DIR}/format/bifreader.cpp
@@ -180,4 +182,4 @@ add_library(resource STATIC ${RESOURCE_HEADERS} ${RESOURCE_SOURCES} ${CLANG_FORM
 set_target_properties(resource PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
 set_target_properties(resource PROPERTIES DEBUG_POSTFIX "d")
 target_precompile_headers(resource PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
-target_link_libraries(resource PRIVATE movie graphics)
+target_link_libraries(resource PRIVATE movie graphics ${Boost_JSON_LIBRARY})

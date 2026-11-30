@@ -44,6 +44,7 @@
 #include "reone/resource/provider/models.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/di/services.h"
+#include "reone/scene/dynamiclight.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/node/model.h"
 #include "reone/system/exception/validation.h"
@@ -77,19 +78,49 @@ static constexpr int kPrefixedDischargeAppearance = 3;
 
 static constexpr char kModelEventDetonate[] = "detonate";
 
+// The glow of a blaster bolt in flight, in metres and in the light's own multiplier.
+static constexpr float kBoltLightRadius = 4.0f;
+static constexpr float kBoltLightMultiplier = 2.0f;
+
+// shortcut: the colour comes from the bolt model's name alone, red unless it names another.
+static glm::vec3 boltColor(const std::string &model) {
+    if (model.find("blue") != std::string::npos) {
+        return {0.3f, 0.5f, 1.0f};
+    }
+    if (model.find("green") != std::string::npos) {
+        return {0.3f, 1.0f, 0.3f};
+    }
+    if (model.find("yel") != std::string::npos) {
+        return {1.0f, 0.9f, 0.3f};
+    }
+    return {1.0f, 0.2f, 0.1f};
+}
+
 // The height a high ballistic projectile rises to above its origin and target.
 static constexpr float kHighBallisticHeight = 30.0f;
 // A spiral swings this far out to the side, and closes over its last seconds.
 static constexpr float kSpiralRadius = 2.0f;
 static constexpr float kSpiralCloseSeconds = 2.5f;
 
+struct Projectiles::LightPool {
+    std::vector<std::unique_ptr<scene::DynamicLight>> free;
+};
+
 struct Projectiles::ActiveProjectile {
     SavedProjectile saved;
     std::shared_ptr<scene::ModelSceneNode> model;
     std::shared_ptr<scene::ModelSceneNode> flash;
+    /** The glow of a bolt, taken from the pool for as long as the bolt shows. */
+    std::unique_ptr<scene::DynamicLight> light;
+    std::shared_ptr<LightPool> lightPool;
     /** The sound looping above the projectile until it first arrives. */
     std::shared_ptr<audio::AudioSource> flightSound;
     ~ActiveProjectile() {
+        if (light) {
+            light->hide();
+            light->graph().removeRoot(light->model());
+            lightPool->free.push_back(std::move(light));
+        }
         if (model) {
             model->graph().removeRoot(*model);
         }
@@ -434,6 +465,24 @@ void Projectiles::attachPresentation(ActiveProjectile &active, Game &game, Servi
         active.model->signalEvent(kModelEventDetonate);
     }
     body->graph().addRoot(active.model);
+    if (state.kind == ProjectileKind::AttackBolt && !active.light) {
+        if (!_lightPool) {
+            _lightPool = std::make_shared<LightPool>();
+        }
+        auto &graph = body->graph();
+        auto &free = _lightPool->free;
+        // A pooled light of another area's graph is of no use here.
+        free.erase(std::remove_if(free.begin(), free.end(), [&graph](auto &light) { return &light->graph() != &graph; }), free.end());
+        if (free.empty()) {
+            free.push_back(std::make_unique<scene::DynamicLight>(graph));
+        }
+        active.light = std::move(free.back());
+        free.pop_back();
+        active.lightPool = _lightPool;
+        active.light->model().setLocalTransform(glm::translate(state.position));
+        active.light->show(boltColor(state.model), kBoltLightRadius, kBoltLightMultiplier);
+        graph.addRoot(active.light->modelPtr());
+    }
 }
 
 static void initializeMotion(SavedProjectile &s, bool &burstWentLeft) {
@@ -1004,6 +1053,9 @@ void Projectiles::update(float dt, Game &game, ServicesView &services) {
         if (active.model) {
             active.model->setLocalTransform(glm::translate(s.position) * glm::mat4_cast(s.orientation));
         }
+        if (active.light) {
+            active.light->model().setLocalTransform(glm::translate(s.position));
+        }
         if (active.flightSound) {
             active.flightSound->setPosition(s.position + glm::vec3(0.0f, 0.0f, kEffectSoundHeight));
         }
@@ -1042,6 +1094,10 @@ void Projectiles::restorePresentations(std::vector<SavedProjectile> records, Gam
 }
 void Projectiles::retireAreaRuntime() {
     _active.clear();
+    // The pooled lights belong to the area's graph.
+    if (_lightPool) {
+        _lightPool->free.clear();
+    }
     _nextPresentationId = 1;
 }
 

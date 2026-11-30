@@ -1,63 +1,144 @@
-# reone
+# kotor-engine
 
-[![Build Status](https://github.com/modawan/reone/actions/workflows/build-test-linux.yml/badge.svg)](https://github.com/modawan/reone/actions/workflows/build-test-linux.yml)
+![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
+![Windows x64](https://img.shields.io/badge/platform-Windows%20x64-lightgrey)
+![Steam and GOG](https://img.shields.io/badge/stores-Steam%20%7C%20GOG-1b2838)
+![KOTOR 1 and 2](https://img.shields.io/badge/games-KOTOR%201%20%7C%202-6a5acd)
 
-reone is a free and open source game engine, capable of running Star Wars: Knights of the Old Republic and its sequel, The Sith Lords. We aim to provide an engine that can be used to:
+**A 64-bit engine for *Star Wars: Knights of the Old Republic* (2003) and *Knights of the Old Republic II:
+The Sith Lords*, with modern lighting, a widescreen interface and a one-click patcher for Steam and GOG installs.**
 
-- Play KotOR and TSL from beginning to end
-- Create mods that drastically change the gameplay or improve the visuals
+The original games run on a 32-bit DirectX 8 engine from 2003. This project is a fork of
+[reone](https://github.com/modawan/reone), a from-source reimplementation of the Odyssey engine, modernised to run
+as a native 64-bit Windows program: borderless widescreen with a usable HUD, a new HDR lighting pipeline, a
+live settings panel and a load-order mod manager. The patcher swaps the game's executable for this engine and
+keeps a hash-checked way back.
 
-The project is at a mid-stage of development: most engine subsystems have already been implemented, while game mechanics are actively being worked on. See [open issues](https://github.com/modawan/reone/issues) to get a sense of the remaining work.
+> **You need your own copy of the game.** This repository contains no game data. You must own KOTOR and/or
+> KOTOR 2 (Steam or GOG); the engine reads the assets from your install and never modifies them. *Star Wars* and
+> *Knights of the Old Republic* are trademarks of their owners. This is an unofficial fan project, not affiliated
+> with Lucasfilm, BioWare, Obsidian or the stores.
 
-## Legal
+<!-- Screenshots: docs/media/README.md lists the file names to add. -->
+![Modern lighting in a Taris cantina](docs/media/hero.png)
 
-reone adheres to clean-room design principles. We do not condone the use of decompilation - instead, we rely on publicly available information (e.g., file format specification provided by BioWare) and our own observations of the game and its resources.
+## Showcase
 
-We do not distribute copyrighted materials - instead, we require our users and developers to obtain a legal copy of the game.
+Classic renderer against modern lighting, same viewpoint and frame, captured with the
+[benchmark suite](docs/BENCHMARKS.md):
 
-Lastly, reone is explicitly a non-commercial project: we do not seek to gain profit, neither through donations nor other means.
+| Scene | Classic | Modern |
+|---|---|---|
+| Endar Spire corridor | ![](docs/media/classic-vs-modern-endar-classic.png) | ![](docs/media/classic-vs-modern-endar-modern.png) |
+| Dantooine daylight | ![](docs/media/classic-vs-modern-dantooine-classic.png) | ![](docs/media/classic-vs-modern-dantooine-modern.png) |
+| Taris cantina | ![](docs/media/classic-vs-modern-cantina-classic.png) | ![](docs/media/classic-vs-modern-cantina-modern.png) |
+| Taris undercity | ![](docs/media/classic-vs-modern-undercity-classic.png) | ![](docs/media/classic-vs-modern-undercity-modern.png) |
+| Character close-up | ![](docs/media/classic-vs-modern-closeup-classic.png) | ![](docs/media/classic-vs-modern-closeup-modern.png) |
 
-## Installation
+## Features
 
-To install reone, either download a prebuilt executable from the [releases](https://github.com/modawan/reone/releases) page, or build it from source. Building it requires a modern C++ compiler and a set of free and open source libraries. See detailed instructions for your operating system [here](doc/installation.md).
+**Rendering** (the modern lighting profile; classic rendering stays one switch away with `--lighting 0 --pbr 0`)
 
-reone is being developed and tested against unmodded Steam versions of both KotOR and TSL. Compatibility with any other version is not guaranteed, although GOG and retail versions should work with no or minor modification.
+- HDR pipeline with ACES tone mapping and an exposure control; the levels' baked lighting is kept and tone mapped.
+- Detail normals and parallax relief on level geometry; skin subsurface scattering on characters.
+- Screen-space bounce light (SSGI), SSAO and screen-space reflections.
+- Soft shadows with an adjustable penumbra, contact shadows and cascaded sun shadows.
+- Bloom, FXAA and sharpening.
+- Lightsabers and blaster bolts are real dynamic lights: a corridor brightens when a blade ignites.
+- Per-pixel motion vectors are written every frame (used by the optional DLAA build, see below).
 
-Install [Visual C++ Redistributable](https://aka.ms/vs/16/release/vc_redist.x64.exe) to run prebuilt Windows executables.
+**Interface and display**
 
-## Usage
+- Borderless, fullscreen or windowed at any resolution, switchable at run time.
+- Interface aspect policy and HUD anchoring so the 4:3-authored UI stays usable on 16:9, 21:9 and wider screens.
+- Frame limiter, vsync and field-of-view settings.
+- `F1` or `Insert` opens the settings panel: Display, Graphics, Outfitter, Mods, Console, Cheats, Camera and
+  Performance. Settings are saved to `reone.cfg`.
 
-Use launcher application to choose a game directory and launch reone. Alternatively, reone can be started from the command line: `engine --game GAME_DIR` (`engine.exe` on Windows).
+**Game features**
 
-## Configuration
+- **Mod manager:** mods live in their own folders and mount in a chosen order, without copying files into the
+  game directory.
+- **Outfitter:** wear a cosmetic look over the armour you actually have; stats stay on the equipped item.
+- **Console:** the engine console with a command list, plus a Cheats tab whose buttons run registered commands.
+- **Crash reports:** an unhandled crash writes a minidump and a register summary to `crashes\` next to the
+  executable.
+- KOTOR 1 and KOTOR 2 (see [Status](#status)).
 
-reone can be configured via the launcher, the configuration file or the command line.
+**Optional DLAA.** NVIDIA DLAA (DLSS anti-aliasing) exists only as an optional source build. It needs an RTX card
+and NVIDIA's own Streamline runtime DLLs, which you download yourself; they are never committed or shipped here.
+See [docs/BUILDING.md](docs/BUILDING.md#optional-dlaa-build).
 
-The optional configuration file, named "reone.cfg", is read from the current working directory. See complete list of engine options [here](doc/engine-options.md).
+## Install (Windows 10/11 x64)
 
-## Contributing
+1. Download `kotor-modern-patcher-win64.zip` from the [Releases](../../releases) page and extract it to a folder
+   you will keep. Optionally check it against the `.sha256` file beside it
+   (`Get-FileHash .\kotor-modern-patcher-win64.zip -Algorithm SHA256`).
+2. Close the game, then double-click **`Patch-KOTOR.bat`** and choose **1**. It finds Steam and GOG installs of
+   KOTOR 1 and 2 by itself; for another copy, type its folder (the one containing `chitin.key`).
+3. Start the game from Steam or GOG as usual. Press `F1` or `Insert` in game for the settings panel.
 
-reone is open to contributors. Get in touch with our development team on [Discord](https://discord.gg/6sqSyfn8Jp) if you'd like to work on any of the [open issues](https://github.com/modawan/reone/issues).
+**What it touches**, all inside the game folder: the original `swkotor.exe` (KOTOR 2: `swkotor2.exe`) is backed up
+to `_vanilla_backup\` with SHA-256 hashes and replaced by this engine under the same name; the engine's runtime
+DLLs, `shaderpack.erf` and a starting `reone.cfg` are added. Nothing else is modified, and every action is
+recorded in `_vanilla_backup\deploy.json`.
 
-Developer resources:
+**Status and uninstall.** In `Patch-KOTOR.bat`: **2** reports whether the patch is deployed and intact, **3**
+restores the vanilla game (every backed-up file is hash-checked and every added file removed), **4** previews an
+install without writing anything. Uninstalling keeps your saved settings, and a later install reuses them.
 
-- [Project Architecture](doc/project-architecture.md)
-- [Code Style](doc/code-style.md)
-- [Testing](doc/testing.md)
-- [Tooling](doc/tooling.md)
-- [Learning Resources](doc/learning-resources.md)
+**Steam "Verify integrity of game files" / GOG "Verify/Repair"** puts the original executable back behind the
+patch's files. Run `Patch-KOTOR.bat` and choose **2**: it names that state and prints the repair command, or
+choose **1** to deploy again.
 
-## Similar Projects
+The patcher can also be run directly: `install-steam-patcher.ps1` with `-Status`, `-Uninstall`, `-DryRun`,
+`-Game k1|k2`, `-GamePath <folder>` or `-WindowMode borderless|fullscreen|windowed`.
 
-reone is not the only project aiming to reimplement the Odyssey engine - there are at least four alternatives:
+## Controls
 
-- [xoreos](https://github.com/xoreos/xoreos) - a reimplementation of BioWare's Aurora engine and its derivatives
-- [KotOR.js](https://github.com/KobaltBlu/KotOR.js) - a remake of the Odyssey engine written in JavaScript
-- [The Northern Lights](https://github.com/lachjames/NorthernLights) - a Unity-based reimplementation and a level editor
-- [KotOR-Unity](https://github.com/rwc4301/KotOR-Unity) - another Unity-based reimplementation
+| Key | Action |
+|---|---|
+| `F1` or `Insert` | open or close the settings panel |
+| `Esc` | game menu; closes the panel when it is open |
 
-In contrast, this is what reone offers:
+Everything else uses the original game's bindings.
 
-- KotOR and TSL only, unlike xoreos, which aims to reimplement all of Aurora engine games - codebase is lighter and development is more focused
-- Written in C++ - industry standard language, faster than the JavaScript implementation
-- Custom game engine based on SDL 3 and OpenGL 4.0 - does not depend on Unity, which is a proprietary software with a learning curve of itself
+## Troubleshooting
+
+- **The game still looks like the old engine, or there is no panel.** The store restored the original
+  executable. Run `Patch-KOTOR.bat`, choose 2, and follow the repair line, or choose 1 again.
+- **A crash.** A dump and register summary land in `crashes\` next to the executable, and the engine writes an
+  `engine.log` there too. Please attach both to an issue.
+- **Wrong monitor or resolution.** Change the resolution on the panel's Display tab, or start with
+  `--windowmode windowed`.
+- **Audio or movies.** The release carries OpenAL Soft and FFmpeg; no codec pack is needed.
+- **Something looks wrong after an update.** Restore the vanilla game (menu 3), let the store verify the files,
+  then install again. Nothing is kept outside `_vanilla_backup\`.
+
+## Status
+
+- **KOTOR 1** is the supported path.
+- **KOTOR 2** starts and plays the early modules; a full playthrough has not been signed off. See
+  [docs/KOTOR2.md](docs/KOTOR2.md).
+- Not every shipped script routine is implemented (some widescreen-only UI calls, parts of the minigames). A save
+  the engine cannot represent aborts loudly instead of loading broken state.
+- There is no MSAA; anti-aliasing is FXAA plus sharpening, and `--fullresworld` renders the world above window size.
+
+## Documentation
+
+- [Building from source](docs/BUILDING.md)
+- [Visual benchmark suite](docs/BENCHMARKS.md)
+- [KOTOR 2 notes](docs/KOTOR2.md)
+- [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
+- [Third-party credits and licences](CREDITS.md), [authors](AUTHORS.md)
+- Engine options: [doc/engine-options.md](doc/engine-options.md); upstream developer notes in [doc/](doc/)
+
+## Credits and licence
+
+This is a fork of [reone](https://github.com/modawan/reone) (modawan), which continues
+[seedhartha/reone](https://github.com/seedhartha/reone); the Odyssey reimplementation underneath is their work
+and that of the other contributors in [AUTHORS.md](AUTHORS.md). The modernisation, the patcher, the settings
+panel, the benchmark suite and the release tooling are by [dr-blitz](https://github.com/dr-blitz). Bundled and
+linked libraries keep their own licences, listed in [CREDITS.md](CREDITS.md).
+
+Licensed under the **GNU GPL v3.0** ([COPYING](COPYING)). The source for every release is this repository.

@@ -112,10 +112,26 @@ class IConsole {
 public:
     using CommandHandler = std::function<void(const ConsoleArgs &)>;
 
+    /// A registered command, as a command list shows it.
+    struct CommandInfo {
+        std::string name;
+        std::string description;
+    };
+
     virtual ~IConsole() = default;
 
     virtual void registerCommand(std::string name, std::string description, CommandHandler handler) = 0;
     virtual void printLine(const std::string &text) = 0;
+
+    /**
+     * Runs a whole command line the way an Enter in the console would, so a
+     * button and a typed command take exactly the same path.
+     */
+    virtual void executeLine(std::string_view line) = 0;
+    /// Every registered command, for a command list or a palette.
+    virtual std::vector<CommandInfo> commandInfos() const = 0;
+    /// The console's output so far, one line per '\n'.
+    virtual std::string outputText() = 0;
 };
 
 } // namespace game

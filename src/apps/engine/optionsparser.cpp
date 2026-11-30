@@ -17,6 +17,7 @@
 
 #include "optionsparser.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -60,9 +61,16 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("height", value<int>()->default_value(options->graphics.height), "render height")                                      //
         ("winscale", value<int>()->default_value(options->graphics.winScale), "window scale")                                   //
         ("fullscreen", value<bool>()->default_value(options->graphics.fullscreen), "enable fullscreen")                         //
+        ("windowmode", value<std::string>()->default_value(""), "windowed, borderless or fullscreen; default follows --fullscreen") //
+        ("fov", value<int>()->default_value(options->graphics.fov), "gameplay camera vertical field of view in degrees, 0 for default") //
         ("refresh", value<int>()->default_value(options->graphics.refreshRate), "fullscreen refresh rate")                      //
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
+        ("watermark", value<bool>()->default_value(options->graphics.watermark), "show the kotor-modern badge")                  //
+        ("maxfps", value<int>()->default_value(options->graphics.maxFps), "frame rate cap, 0 for unlimited")                    //
+        ("frametrace", value<std::string>()->default_value(""), "write a Chrome trace of frame times to this path")             //
+        ("modsdir", value<std::string>()->default_value(""), "folder whose subfolders are load-order mods; default <game>/mods") //
+        ("modsfile", value<std::string>()->default_value(""), "load order file; default mods.json next to the configuration")   //
         ("fullresworld", value<bool>()->default_value(options->graphics.worldFullResolution), "world at full resolution")       //
         ("stretch", value<bool>()->default_value(options->graphics.stretch), "stretch to the window's shape")                   //
         ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
@@ -71,10 +79,27 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("softshadows", value<bool>()->default_value(options->graphics.softShadows), "enable soft shadows")                     //
         ("particles", value<bool>()->default_value(options->graphics.particles), "enable emitter particles")                    //
         ("pbr", value<bool>()->default_value(options->graphics.pbr), "enable physically-based rendering")                       //
+        ("bloom", value<bool>()->default_value(options->graphics.bloom), "enable bloom")                                         //
+        ("bloom-threshold", value<float>()->default_value(options->graphics.bloomThreshold), "bloom threshold")                 //
+        ("bloom_threshold", value<float>()->default_value(options->graphics.bloomThreshold), "bloom threshold in configuration") //
+        ("bloom-intensity", value<float>()->default_value(options->graphics.bloomIntensity), "bloom intensity")                 //
+        ("bloom_intensity", value<float>()->default_value(options->graphics.bloomIntensity), "bloom intensity in configuration") //
         ("ssao", value<bool>()->default_value(options->graphics.ssao), "enable screen-space ambient occlusion")                 //
         ("ssr", value<bool>()->default_value(options->graphics.ssr), "enable screen-space reflections")                         //
         ("fxaa", value<bool>()->default_value(options->graphics.fxaa), "enable anti-aliasing")                                  //
         ("sharpen", value<bool>()->default_value(options->graphics.sharpen), "enable image sharpening")                         //
+        ("dlaa", value<bool>()->default_value(options->graphics.dlaa), "enable DLAA (needs modern lighting, an RTX card and the Streamline DLLs)") //
+        ("lighting", value<int>()->default_value(options->graphics.lighting), "0 classic, 1 modern: baked light, HDR and tone mapping") //
+        ("exposure", value<float>()->default_value(options->graphics.exposure), "modern lighting exposure in EV")                  //
+        ("bakedlightstrength", value<float>()->default_value(options->graphics.bakedLightStrength), "modern lighting lightmap strength") //
+        ("materialdetail", value<float>()->default_value(options->graphics.materialDetail), "modern lighting detail normal strength, 0 to 2") //
+        ("ssgi", value<float>()->default_value(options->graphics.ssgi), "modern lighting bounce light strength, 0 off to 2")     //
+        ("shadowsoftness", value<float>()->default_value(options->graphics.shadowSoftness), "modern lighting soft shadow penumbra size, 0 off to 4")   //
+        ("contactshadows", value<bool>()->default_value(options->graphics.contactShadows), "modern lighting contact shadows")   //
+        ("saberlight", value<float>()->default_value(options->graphics.saberLight), "modern lighting lightsaber point light strength, 0 off to 2") //
+        ("parallax", value<float>()->default_value(options->graphics.parallax), "modern lighting parallax depth from diffuse textures, 0 off to 1") //
+        ("subsurface", value<float>()->default_value(options->graphics.subsurface), "modern lighting skin subsurface scattering, 0 off to 1") //
+        ("debugvelocity", bool_switch(), "show the PBR velocity buffer instead of the image")                                   //
         ("texquality", value<int>()->default_value(static_cast<int>(options->graphics.textureQuality)), "texture quality")      //
         ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution") //
         ("anisofilter", value<int>()->default_value(options->graphics.anisotropicFiltering), "anisotropic filtering")           //
@@ -84,6 +109,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("guidialogtextscale", value<float>()->default_value(options->graphics.guiDialogTextScale), "dialog text scale")        //
         ("guiborderscale", value<float>()->default_value(options->graphics.guiBorderScale), "GUI border scale")                 //
         ("guilistscale", value<float>()->default_value(options->graphics.guiListScale), "GUI list row scale")                   //
+        ("guiaspect", value<std::string>()->default_value(""), "fit, stretch or fill: how the interface meets the screen")       //
+        ("guianchor", value<std::string>()->default_value(""), "center, left, right, top, bottom or a corner")                   //
+        ("hudsafe", value<bool>()->default_value(!options->graphics.guiHudAtEdges), "keep the HUD inside the interface box")     //
+        ("modernui", value<bool>()->default_value(options->graphics.modernUi), "modern kotor-modern panel look")                 //
         ("musicvol", value<int>()->default_value(options->audio.musicVolume), "music volume in percents")                       //
         ("voicevol", value<int>()->default_value(options->audio.voiceVolume), "voice volume in percents")                       //
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
@@ -101,8 +130,14 @@ std::unique_ptr<Options> OptionsParser::parse() {
 
     // Parse command line and configuration file
 
+    // The command line is stored first and the configuration second: a map
+    // keeps the first value a key was given, so a flag on the command line
+    // outranks the same key in the configuration, which outranks the defaults.
+    const auto commandLine = parse_command_line(_argc, _argv, descCmdLine);
+    variables_map commandLineVars;
+    store(commandLine, commandLineVars);
     variables_map vars;
-    store(parse_command_line(_argc, _argv, descCmdLine), vars);
+    store(commandLine, vars);
     // A configuration that is there but cannot be read, whether it fails to
     // open or part way through, leaves the options at their defaults; the log
     // is not open yet, so this is said on the error stream.
@@ -127,14 +162,53 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->game.developer = vars["dev"].as<bool>();
     options->game.wheelZoom = vars["wheelzoom"].as<bool>();
     options->game.configurationPath = std::filesystem::absolute(kConfigFilename);
+    const std::string modsDir = vars["modsdir"].as<std::string>();
+    options->game.modsRoot = modsDir.empty() ? options->game.path / "mods" : std::filesystem::path(modsDir);
+    const std::string modsFile = vars["modsfile"].as<std::string>();
+    options->game.modsFile = modsFile.empty()
+                                 ? options->game.configurationPath.parent_path() / "mods.json"
+                                 : std::filesystem::path(modsFile);
     options->game.menuPresentation = game::MenuPresentation::load(options->game.configurationPath);
     options->graphics.width = vars["width"].as<int>();
     options->graphics.height = vars["height"].as<int>();
     options->graphics.winScale = vars["winscale"].as<int>();
-    options->graphics.fullscreen = vars["fullscreen"].as<bool>();
+    // The window mode and the older fullscreen flag name the same thing, so
+    // each is read apart: the command line alone says whether it was given
+    // there, and the merged options say what the configuration holds. A mode
+    // given on the command line must not be lost to a mode saved in the
+    // configuration, nor a command-line --fullscreen to a saved windowmode.
+    const auto modeFrom = [](const variables_map &source, const char *option) -> std::optional<WindowMode> {
+        const auto text = source["windowmode"].as<std::string>();
+        if (text.empty()) {
+            return std::nullopt;
+        }
+        const auto mode = parseWindowMode(text);
+        if (!mode) {
+            throw std::invalid_argument(std::string(option) + " must be windowed, borderless or fullscreen, not " + text);
+        }
+        return mode;
+    };
+
+    WindowModeRequest windowMode;
+    if (!commandLineVars["windowmode"].defaulted()) {
+        windowMode.commandLineMode = modeFrom(commandLineVars, "--windowmode");
+    }
+    if (!commandLineVars["fullscreen"].defaulted()) {
+        windowMode.commandLineFullscreen = commandLineVars["fullscreen"].as<bool>();
+    }
+    if (!vars["windowmode"].defaulted()) {
+        windowMode.configMode = modeFrom(vars, "windowmode");
+    }
+    windowMode.configFullscreen = vars["fullscreen"].as<bool>();
+    options->graphics.windowMode = resolveWindowMode(windowMode);
+    options->graphics.fullscreen = options->graphics.windowMode == WindowMode::Fullscreen;
+    options->graphics.fov = clampFov(vars["fov"].as<int>());
     options->graphics.refreshRate = vars["refresh"].as<int>();
     options->graphics.headless = vars["headless"].as<bool>();
     options->graphics.vsync = vars["vsync"].as<bool>();
+    options->graphics.watermark = vars["watermark"].as<bool>();
+    options->graphics.maxFps = std::clamp(vars["maxfps"].as<int>(), 0, 1000);
+    options->frameTracePath = vars["frametrace"].as<std::string>();
     options->graphics.worldFullResolution = vars["fullresworld"].as<bool>();
     options->graphics.stretch = vars["stretch"].as<bool>();
     options->graphics.grass = vars["grass"].as<bool>();
@@ -142,10 +216,60 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.softShadows = vars["softshadows"].as<bool>();
     options->graphics.particles = vars["particles"].as<bool>();
     options->graphics.pbr = vars["pbr"].as<bool>();
+    options->graphics.bloom = vars["bloom"].as<bool>();
+    options->graphics.bloomThreshold = clampBloomThreshold(
+        !commandLineVars["bloom-threshold"].defaulted() ? commandLineVars["bloom-threshold"].as<float>() : vars["bloom_threshold"].as<float>());
+    options->graphics.bloomIntensity = clampBloomIntensity(
+        !commandLineVars["bloom-intensity"].defaulted() ? commandLineVars["bloom-intensity"].as<float>() : vars["bloom_intensity"].as<float>());
     options->graphics.ssao = vars["ssao"].as<bool>();
     options->graphics.ssr = vars["ssr"].as<bool>();
     options->graphics.fxaa = vars["fxaa"].as<bool>();
     options->graphics.sharpen = vars["sharpen"].as<bool>();
+    options->graphics.dlaa = vars["dlaa"].as<bool>();
+    options->graphics.lighting = vars["lighting"].as<int>();
+    if (options->graphics.lighting != 0 && options->graphics.lighting != 1) {
+        throw std::invalid_argument("--lighting must be 0 (classic) or 1 (modern)");
+    }
+    options->graphics.exposure = vars["exposure"].as<float>();
+    if (!std::isfinite(options->graphics.exposure) || std::abs(options->graphics.exposure) > 8.0f) {
+        throw std::invalid_argument("--exposure must be a finite number of EV between -8 and 8");
+    }
+    options->graphics.bakedLightStrength = vars["bakedlightstrength"].as<float>();
+    if (!std::isfinite(options->graphics.bakedLightStrength) || options->graphics.bakedLightStrength < 0.0f) {
+        throw std::invalid_argument("--bakedlightstrength must be finite and not negative");
+    }
+    options->graphics.materialDetail = vars["materialdetail"].as<float>();
+    if (!std::isfinite(options->graphics.materialDetail)) {
+        throw std::invalid_argument("--materialdetail must be finite");
+    }
+    options->graphics.materialDetail = std::clamp(options->graphics.materialDetail, 0.0f, 2.0f);
+    options->graphics.ssgi = vars["ssgi"].as<float>();
+    if (!std::isfinite(options->graphics.ssgi)) {
+        throw std::invalid_argument("--ssgi must be finite");
+    }
+    options->graphics.ssgi = std::clamp(options->graphics.ssgi, 0.0f, 2.0f);
+    options->graphics.shadowSoftness = vars["shadowsoftness"].as<float>();
+    if (!std::isfinite(options->graphics.shadowSoftness)) {
+        throw std::invalid_argument("--shadowsoftness must be finite");
+    }
+    options->graphics.shadowSoftness = std::clamp(options->graphics.shadowSoftness, 0.0f, 4.0f);
+    options->graphics.contactShadows = vars["contactshadows"].as<bool>();
+    options->graphics.saberLight = vars["saberlight"].as<float>();
+    if (!std::isfinite(options->graphics.saberLight)) {
+        throw std::invalid_argument("--saberlight must be finite");
+    }
+    options->graphics.saberLight = std::clamp(options->graphics.saberLight, 0.0f, 2.0f);
+    options->graphics.parallax = vars["parallax"].as<float>();
+    if (!std::isfinite(options->graphics.parallax)) {
+        throw std::invalid_argument("--parallax must be finite");
+    }
+    options->graphics.parallax = std::clamp(options->graphics.parallax, 0.0f, 1.0f);
+    options->graphics.subsurface = vars["subsurface"].as<float>();
+    if (!std::isfinite(options->graphics.subsurface)) {
+        throw std::invalid_argument("--subsurface must be finite");
+    }
+    options->graphics.subsurface = std::clamp(options->graphics.subsurface, 0.0f, 1.0f);
+    options->graphics.debugVelocity = vars["debugvelocity"].as<bool>();
     options->graphics.textureQuality = static_cast<TextureQuality>(vars["texquality"].as<int>());
     options->graphics.shadowResolution = 1 << (10 + vars["shadowres"].as<int>());
     options->graphics.anisotropicFiltering = vars["anisofilter"].as<int>();
@@ -155,6 +279,26 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.guiDialogTextScale = positiveFiniteScale(vars, "guidialogtextscale");
     options->graphics.guiBorderScale = positiveFiniteScale(vars, "guiborderscale");
     options->graphics.guiListScale = positiveFiniteScale(vars, "guilistscale");
+    const std::string guiAspect = vars["guiaspect"].as<std::string>();
+    if (!guiAspect.empty()) {
+        const auto aspect = gui::parseGuiAspect(guiAspect);
+        if (!aspect) {
+            throw std::invalid_argument("--guiaspect must be fit, stretch or fill, not " + guiAspect);
+        }
+        options->graphics.guiAspect = *aspect;
+    }
+    const std::string guiAnchor = vars["guianchor"].as<std::string>();
+    if (!guiAnchor.empty()) {
+        const auto anchor = gui::parseGuiAnchor(guiAnchor);
+        if (!anchor) {
+            throw std::invalid_argument("--guianchor must be center, left, right, top, bottom or a corner, not " + guiAnchor);
+        }
+        options->graphics.guiAnchor = *anchor;
+    }
+    // The key names the safe area, the option the screen edges: one is the
+    // other's opposite.
+    options->graphics.guiHudAtEdges = !vars["hudsafe"].as<bool>();
+    options->graphics.modernUi = vars["modernui"].as<bool>();
     options->audio.musicVolume = vars["musicvol"].as<int>();
     options->audio.voiceVolume = vars["voicevol"].as<int>();
     options->audio.soundVolume = vars["soundvol"].as<int>();

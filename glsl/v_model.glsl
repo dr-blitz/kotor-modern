@@ -20,6 +20,8 @@ out vec3 fragNormalWorld;
 out vec2 fragUV1;
 out vec2 fragUV2;
 out mat3 fragTBN;
+out vec4 fragClip;
+out vec4 fragPrevClip;
 
 // A blended mesh's depth, written before the mesh is blended, must match
 // the depth it is blended at.
@@ -28,6 +30,7 @@ invariant gl_Position;
 void main() {
     vec4 P = vec4(aPosition, 1.0);
     vec4 N = vec4(aNormal, 0.0);
+    vec4 prevP = P;
 
     if (isFeatureEnabled(FEATURE_SKIN)) {
         int i1 = max(0, int(aBoneIndices[0]));
@@ -52,10 +55,18 @@ void main() {
             (uBones[i3] * N) * w3 +
             (uBones[i4] * N) * w4;
 
+        // The same skin on last frame's palette gives last frame's pose.
+        prevP =
+            (uPrevBones[i1] * prevP) * w1 +
+            (uPrevBones[i2] * prevP) * w2 +
+            (uPrevBones[i3] * prevP) * w3 +
+            (uPrevBones[i4] * prevP) * w4;
+
         fragPos = P;
 
     } else if (isFeatureEnabled(FEATURE_DANGLY)) {
         fragPos = uDanglyPositions[gl_VertexID];
+        prevP = fragPos; // shortcut: no previous dangly positions, so a swaying mesh moves with its node only
 
     } else {
         fragPos = P;
@@ -93,4 +104,8 @@ void main() {
     }
 
     gl_Position = uProjection * uView * fragPosWorld;
+    // Motion is measured without the sub-pixel jitter gl_Position carries.
+    fragClip = uCameraViewProjection * fragPosWorld;
+    // shortcut: shell offset and saber trails are left out of the previous position
+    fragPrevClip = uPrevCameraViewProjection * uPrevModel * prevP;
 }

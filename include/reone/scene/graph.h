@@ -520,6 +520,11 @@ private:
 
     std::unique_ptr<IRenderPipeline> _renderPipeline;
     glm::ivec2 _renderPipelineSize {0};
+    bool _renderPipelinePbr {false};
+    int _renderPipelineShadowRes {0};
+    bool _renderPipelineSsao {false};
+    bool _renderPipelineSsr {false};
+    int _renderPipelineLighting {0};
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
     float _textureTime {0.0f};

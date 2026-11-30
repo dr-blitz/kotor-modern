@@ -68,6 +68,8 @@ public:
     bool shouldCastShadows() const;
 
     bool isTransparent() const;
+    /** Modern lighting: a creature head, which gets subsurface wrap lighting. */
+    bool isSkinTone() const;
     /**
      * A blended mesh writes its depth where it shows, as an opaque one does,
      * so what it covers stays hidden; an additive one does not, and neither
@@ -140,6 +142,11 @@ private:
     glm::vec3 _selfIllumColor {0.0f};
 
     float _windTime {0.0f};
+
+    /** The pose drawn last frame, for motion vectors. The bones are kept for skinned meshes only. */
+    bool _hasPrevPose {false};
+    glm::mat4 _prevAbsTransform {1.0f};
+    std::vector<glm::mat4> _prevBones;
 
     std::unique_ptr<ProjectedBeam> _projectedBeam;
 

@@ -73,6 +73,8 @@ void ResourceModule::init() {
         *_resources,
         *_auxResources,
         *_twoDas,
+        _modsRoot,
+        _modsFile,
         _odysseyRoots);
 
     _strings->init(_gamePath);

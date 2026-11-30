@@ -23,6 +23,8 @@
 #include "reone/graphics/camera/perspective.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
+#include "reone/graphics/dlaa.h"
+#include "reone/graphics/jitter.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/shaderregistry.h"
@@ -30,6 +32,7 @@
 #include "reone/graphics/walkmesh.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/drawdebug.h"
+#include "reone/scene/lightrank.h"
 #include "reone/scene/node/camera.h"
 #include "reone/scene/node/emitter.h"
 #include "reone/scene/node/grass.h"
@@ -516,12 +519,26 @@ static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
 static constexpr float kForceSightFogGrey = 0.65f;
 
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
-    // A pipeline's targets have one size, so another size takes a new one.
-    if (!_renderPipeline || dim != _renderPipelineSize) {
-        auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
+    // Targets are sized once, and SSAO/SSR/shadow maps are allocated in init.
+    // A change of those, or of Retro versus PBR, builds another pipeline.
+    const bool pbr = _graphicsOpt.pbr;
+    const int shadowRes = _graphicsOpt.shadowResolution;
+    const bool ssao = _graphicsOpt.ssao;
+    const bool ssr = _graphicsOpt.ssr;
+    // Modern lighting changes the scene target format, so the pipeline is rebuilt.
+    const int lighting = _graphicsOpt.lighting;
+    if (!_renderPipeline || dim != _renderPipelineSize || pbr != _renderPipelinePbr ||
+        shadowRes != _renderPipelineShadowRes || ssao != _renderPipelineSsao || ssr != _renderPipelineSsr ||
+        lighting != _renderPipelineLighting) {
+        auto rendererType = pbr ? RendererType::PBR : RendererType::Retro;
         _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
         _renderPipeline->init();
         _renderPipelineSize = dim;
+        _renderPipelinePbr = pbr;
+        _renderPipelineShadowRes = shadowRes;
+        _renderPipelineSsao = ssao;
+        _renderPipelineSsr = ssr;
+        _renderPipelineLighting = lighting;
     }
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
@@ -529,9 +546,20 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     auto cameraNode = this->camera();
     if (cameraNode) {
         auto camera = cameraNode->get().camera();
-        _graphicsSvc.uniforms.setGlobals([this, &camera](auto &globals) {
-            globals.projection = camera->projection();
-            globals.projectionInv = camera->projectionInv();
+        // DLAA jitters the projection by a sub-pixel amount; the motion vectors keep the plain camera.
+        // The world scene is the only one that runs it ("main", game::kSceneMain), on the HDR frame.
+        glm::mat4 projection = camera->projection();
+        glm::mat4 projectionInv = camera->projectionInv();
+        glm::vec2 jitter(0.0f);
+        if (_graphicsOpt.dlaa && _graphicsOpt.pbr && _graphicsOpt.lighting == 1 && _name == "main" &&
+            Dlaa::instance().beginFrame(this, dim, camera->view(), projection, camera->zNear(), camera->zFar(), jitter)) {
+            projection = jitterProjection(projection, jitterNdc(jitter, dim));
+            projectionInv = glm::inverse(projection);
+        }
+        _graphicsSvc.uniforms.setGlobals([this, &camera, &projection, &projectionInv](auto &globals) {
+            globals.projection = projection;
+            globals.projectionInv = projectionInv;
+            globals.cameraViewProjection = camera->projection() * camera->view();
             globals.view = camera->view();
             globals.viewInv = camera->viewInv();
             globals.cameraPosition = glm::vec4(camera->position(), 1.0f);
@@ -558,6 +586,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 globals.shadowStrength = shadowStrength();
                 globals.shadowRadius = shadowRadius();
                 globals.shadowSoft = _graphicsOpt.softShadows ? 1 : 0;
+                globals.shadowSoftness = _graphicsOpt.lighting == 1 ? _graphicsOpt.shadowSoftness : 0.0f;
             }
             globals.forceSight = isForceSightEnabled() ? 1 : 0;
             if (isFogEnabled()) {
@@ -575,11 +604,12 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         screenProjection *= glm::scale(glm::vec3(halfDim.x, halfDim.y, 1.0f));
         screenProjection *= glm::translate(glm::vec3(0.5f, 0.5f, 0.0f));
         screenProjection *= glm::scale(glm::vec3(0.5f, 0.5f, 1.0f));
-        screenProjection *= camera->projection();
-        _graphicsSvc.uniforms.setScreenEffect([&camera, &screenProjection](auto &screenEffect) {
-            screenEffect.projection = camera->projection();
-            screenEffect.projectionInv = glm::inverse(screenEffect.projection);
+        screenProjection *= projection;
+        _graphicsSvc.uniforms.setScreenEffect([&camera, &screenProjection, &projection, &projectionInv](auto &screenEffect) {
+            screenEffect.projection = projection;
+            screenEffect.projectionInv = projectionInv;
             screenEffect.screenProjection = screenProjection;
+            screenEffect.viewProjection = camera->projection() * camera->view();
             screenEffect.clipNear = camera->zNear();
             screenEffect.clipFar = camera->zFar();
         });
@@ -826,19 +856,13 @@ std::vector<LightSceneNode *> SceneGraph::computeClosestLights(int count, const 
         distances.push_back(std::make_pair(light, distance2));
     }
 
-    // Sort lights by distance to the camera. Directional lights are prioritizied
+    // Sort lights by distance to the camera. Directional lights come first, then priority lights near the
+    // camera (a saber across the map must not take a nearby room light's slot).
+    static constexpr float kPriorityRange2 = 30.0f * 30.0f;
     sort(distances.begin(), distances.end(), [](auto &a, auto &b) {
-        auto aLight = a.first;
-        auto bLight = b.first;
-        if (aLight->isDirectional() && !bLight->isDirectional()) {
-            return true;
-        }
-        if (!aLight->isDirectional() && bLight->isDirectional()) {
-            return false;
-        }
-        float aDistance = a.second;
-        float bDistance = b.second;
-        return aDistance < bDistance;
+        return lightRanksBefore(
+            {a.first->isDirectional(), a.first->isPriority() && a.second < kPriorityRange2, a.second},
+            {b.first->isDirectional(), b.first->isPriority() && b.second < kPriorityRange2, b.second});
     });
 
     // Keep up to maximum number of lights

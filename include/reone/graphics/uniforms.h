@@ -56,6 +56,8 @@ struct UniformsFeatureFlags {
     static constexpr int shell = 1 << 15;
     static constexpr int forceglow = 1 << 16;
     static constexpr int maintexarray = 1 << 17;
+    static constexpr int skintone = 1 << 18;
+    static constexpr int relief = 1 << 19;
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -72,6 +74,11 @@ struct GlobalUniforms {
     glm::mat4 projectionInv {1.0f};
     glm::mat4 view {1.0f};
     glm::mat4 viewInv {1.0f};
+    /** The previous frame's projection times view, for motion vectors. */
+    glm::mat4 prevViewProjection {1.0f};
+    /** The camera's projection times view without the sub-pixel jitter 
+ef projection may carry, for motion vectors. */
+    glm::mat4 cameraViewProjection {1.0f};
     glm::vec4 cameraPosition {0.0f};
     glm::vec4 worldAmbientColor {1.0f};
     GlobalUniformsLight lights[kMaxLights];
@@ -89,12 +96,16 @@ struct GlobalUniforms {
     int forceSight {0};
     /** Shadow edges are filtered over neighbouring shadow map samples. */
     int shadowSoft {0};
+    /** Modern lighting: penumbra light size multiplier, 0 keeps the plain filter. */
+    float shadowSoftness {0.0f};
 
     void reset() {
         projection = glm::mat4(1.0f);
         projectionInv = glm::mat4(1.0f);
         view = glm::mat4(1.0f);
         viewInv = glm::mat4(1.0f);
+        prevViewProjection = glm::mat4(1.0f);
+        cameraViewProjection = glm::mat4(1.0f);
         cameraPosition = glm::vec4(0.0f);
         worldAmbientColor = glm::vec4(1.0f);
         shadowLightPosition = glm::vec4(0.0f);
@@ -109,12 +120,14 @@ struct GlobalUniforms {
         fogFar = 0.0f;
         forceSight = 0;
         shadowSoft = 0;
+        shadowSoftness = 0.0f;
     }
 };
 
 struct LocalUniforms {
     glm::mat4 model;
     glm::mat4 modelInv;
+    glm::mat4 prevModel; /**< the model matrix of the previous frame, for motion vectors */
     glm::mat3x4 uv;
     glm::vec4 color;
     glm::vec4 ambientColor;
@@ -136,6 +149,7 @@ struct LocalUniforms {
     void reset() {
         model = glm::mat4(1.0f);
         modelInv = glm::mat4(1.0f);
+        prevModel = glm::mat4(1.0f);
         uv = glm::mat3x4(1.0f);
         color = glm::vec4(1.0f);
         ambientColor = glm::vec4(1.0f);
@@ -154,6 +168,7 @@ struct LocalUniforms {
 
 struct BoneUniforms {
     glm::mat4 bones[kMaxBones] {glm::mat4(1.0f)};
+    glm::mat4 prevBones[kMaxBones] {glm::mat4(1.0f)}; /**< the bone palette of the previous frame */
 };
 
 struct DanglyUniforms {
@@ -201,6 +216,9 @@ struct ScreenEffectUniforms {
     glm::mat4 projection {1.0f};
     glm::mat4 projectionInv {1.0f};
     glm::mat4 screenProjection {1.0f};
+    glm::mat4 viewProjection {1.0f};
+    glm::mat4 viewProjectionInv {1.0f};
+    glm::mat4 prevViewProjection {1.0f};
     glm::vec4 ssaoSamples[kNumSSAOSamples] {glm::vec4(0.0f)};
     glm::vec2 screenResolution {0.0f};
     glm::vec2 screenResolutionRcp {0.0f};
@@ -220,6 +238,8 @@ struct ScreenEffectUniforms {
     float videoSaturation {1.0f};
     float videoSaturationEnabled {0.0f};
     float videoScanNoiseEnabled {0.0f};
+    float velocityDebugGain {0.0f};
+    float exposure {0.0f};
 };
 
 class Context;

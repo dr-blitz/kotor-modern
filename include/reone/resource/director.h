@@ -17,12 +17,15 @@
 
 #pragma once
 
+#include "modsettings.h"
 #include "modulediscovery.h"
 #include "odysseyroots.h"
 #include "modulemount.h"
 #include "resources.h"
 #include "saveworkingstate.h"
 #include "types.h"
+
+#include <map>
 
 namespace reone {
 
@@ -180,6 +183,36 @@ public:
     virtual std::set<std::string> moduleNames() = 0;
     virtual std::set<std::string> saveNames() = 0;
 
+    // Load-order mods. A mod is a folder below the mods root, mounted as a
+    // loose source in the order the load file gives it. Nothing is copied into
+    // the game directory.
+
+    /// One known mod, as the Mods tab shows it.
+    struct ModStatus {
+        std::string name;
+        bool enabled {false};
+        int priority {0};
+        std::size_t files {0};
+    };
+
+    virtual std::vector<ModStatus> mods() const = 0;
+    /// Files more than one enabled mod ships, winner first.
+    virtual std::vector<ModCollision> modCollisions() const = 0;
+    /// Enables or disables a mod and remounts the load order. Returns whether
+    /// the load file could be written.
+    virtual bool setModEnabled(const std::string &name, bool enabled) = 0;
+    /// Moves a mod one step towards the front (+1) or the back (-1) and
+    /// remounts. Returns whether the load file could be written.
+    virtual bool moveMod(const std::string &name, int direction) = 0;
+    /// Rescans the mods root, then remounts.
+    virtual void reloadMods() = 0;
+    /// Remounts the current load order. Decoded textures and models are not
+    /// re-read, so a caller that needs them refreshed asks for a restart.
+    virtual void remountMods() = 0;
+    virtual bool saveMods() const = 0;
+    virtual const std::filesystem::path &modsRoot() const = 0;
+    virtual const std::filesystem::path &modsFile() const = 0;
+
     virtual ModuleSaveRules moduleSaveRules(const std::string &module) = 0;
     /** Every module whose saved state belongs to the save group. */
     virtual std::vector<std::string> saveGroupModules(int group) = 0;
@@ -193,6 +226,8 @@ public:
                      IResources &resources,
                      IResources &auxResources,
                      ITwoDAs &twoDas,
+                     std::filesystem::path modsRoot = {},
+                     std::filesystem::path modsFile = {},
                      OdysseyResourceRoots odysseyRoots = {}) :
         _gameId(gameId),
         _gamePath(gamePath),
@@ -200,7 +235,9 @@ public:
         _graphicsOpt(graphicsOpt),
         _resources(resources),
         _auxResources(auxResources),
-        _twoDas(twoDas) {
+        _twoDas(twoDas),
+        _modsRoot(std::move(modsRoot)),
+        _modsFile(std::move(modsFile)) {
         if (!_odysseyRoots.nwmFiles) {
             _odysseyRoots.nwmFiles = defaultOdysseyResourceRoots(_gamePath).nwmFiles;
         }
@@ -233,6 +270,16 @@ public:
     std::set<std::string> moduleNames() override;
     std::set<std::string> saveNames() override;
 
+    std::vector<ModStatus> mods() const override;
+    std::vector<ModCollision> modCollisions() const override;
+    bool setModEnabled(const std::string &name, bool enabled) override;
+    bool moveMod(const std::string &name, int direction) override;
+    void reloadMods() override;
+    void remountMods() override;
+    bool saveMods() const override;
+    const std::filesystem::path &modsRoot() const override;
+    const std::filesystem::path &modsFile() const override;
+
     ModuleSaveRules moduleSaveRules(const std::string &module) override;
     std::vector<std::string> saveGroupModules(int group) override;
 
@@ -244,6 +291,12 @@ private:
     IResources &_resources;
     IResources &_auxResources;
     ITwoDAs &_twoDas;
+    std::filesystem::path _modsRoot;
+    std::filesystem::path _modsFile;
+
+    ModSettings _mods;
+    /// Files below each mod folder, by mod name; filled on demand.
+    mutable std::map<std::string, std::vector<std::string>> _modFiles;
 
     std::unique_ptr<SaveSessionState> _saveSession;
 
@@ -264,6 +317,12 @@ private:
     void loadPlayerSupportResource();
     void loadK1GlobalResources();
     void loadLiveResources();
+    void loadMods();
+    void mountMods();
+    void scanMods();
+    const std::map<std::string, std::vector<std::string>> &modFiles() const;
+    std::vector<std::string> modFolders() const;
+    ModEntry *findMod(const std::string &name);
     std::unique_ptr<SaveSessionState> buildSaveSession(std::string_view name);
     std::unique_ptr<SaveSessionState> buildSaveSession(const SaveSlotDescriptor &slot);
     void commitSaveSession(std::unique_ptr<SaveSessionState> candidate);

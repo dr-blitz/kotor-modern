@@ -18,6 +18,7 @@
 #include "reone/scene/render/pipeline/pbr.h"
 
 #include "reone/graphics/context.h"
+#include "reone/graphics/dlaa.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
 #include "reone/graphics/shaderregistry.h"
@@ -42,7 +43,7 @@ static constexpr float kSSRBias = 0.25f;
 static constexpr float kSSRPixelStride = 4.0f;
 static constexpr float kSSRMaxSteps = 64.0f;
 
-static constexpr float kSharpenAmount = 0.25f;
+static constexpr float kVelocityDebugGain = 50.0f;
 
 void PBRRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
@@ -57,7 +58,9 @@ void PBRRenderPipeline::init() {
 }
 
 void PBRRenderPipeline::initRenderTargets() {
-    auto halfSize = _targetSize / 2;
+    // Modern lighting keeps the scene as linear HDR until the tone-mapping pass.
+    auto sceneFormat = _options.lighting == 1 ? PixelFormat::RGBA16F : PixelFormat::RGBA8;
+    auto halfSize = detail::halfResolutionSize(_targetSize);
 
     // Reusable targets
 
@@ -73,7 +76,7 @@ void PBRRenderPipeline::initRenderTargets() {
         "ping_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbPing->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.cbPing->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.cbPing->init();
 
     _targets.fbPing = std::make_unique<Framebuffer>();
@@ -95,7 +98,7 @@ void PBRRenderPipeline::initRenderTargets() {
         "pong_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbPong->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.cbPong->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.cbPong->init();
 
     _targets.fbPong = std::make_unique<Framebuffer>();
@@ -166,8 +169,16 @@ void PBRRenderPipeline::initRenderTargets() {
         "gbuffer_eyenormal",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbGBufEyeNormal->clear(_targetSize.x, _targetSize.y, PixelFormat::RGB8);
+    _targets.cbGBufEyeNormal->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8); // alpha: roughness (modern lighting)
     _targets.cbGBufEyeNormal->init();
+
+    // Motion vectors, UV units: written by the opaque geometry, the sky filled in by renderVelocity.
+    _targets.cbVelocity = std::make_shared<Texture>(
+        "velocity_color",
+        TextureType::TwoDim,
+        getTextureProperties(TextureUsage::ColorBuffer));
+    _targets.cbVelocity->clear(_targetSize.x, _targetSize.y, PixelFormat::RG16F);
+    _targets.cbVelocity->init();
 
     _targets.dbGBuffer = std::make_shared<Texture>(
         "gbuffer_depth",
@@ -181,7 +192,8 @@ void PBRRenderPipeline::initRenderTargets() {
         {_targets.cbGBufDiffuse,
          _targets.cbGBufEyeNormal,
          _targets.cbGBufLightmap,
-         _targets.cbGBufSelfIllum},
+         _targets.cbGBufSelfIllum,
+         _targets.cbVelocity},
         _targets.dbGBuffer);
     _targets.fbOpaqueGeometry->init();
 
@@ -191,14 +203,14 @@ void PBRRenderPipeline::initRenderTargets() {
         "deferred_opaque_color1",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbDeferredOpaque1->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.cbDeferredOpaque1->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.cbDeferredOpaque1->init();
 
     _targets.cbDeferredOpaque2 = std::make_unique<Texture>(
         "deferred_opaque_color2",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbDeferredOpaque2->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.cbDeferredOpaque2->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.cbDeferredOpaque2->init();
 
     _targets.fbDeferredCombine = std::make_shared<Framebuffer>();
@@ -259,6 +271,49 @@ void PBRRenderPipeline::initRenderTargets() {
         _targets.fbSSR->init();
     }
 
+    // Velocity framebuffer (the sky pass; opaque geometry writes cbVelocity as a G-buffer attachment)
+
+    _targets.fbVelocity = std::make_shared<Framebuffer>();
+    _targets.fbVelocity->attachColorDepth(_targets.cbVelocity, nullptr);
+    _targets.fbVelocity->init();
+
+    // Bounce light (modern lighting): half-resolution gather and blur, and the lit colour of the previous frame
+
+    if (_options.lighting == 1 && _options.ssgi > 0.0f) {
+        _targets.cbGI = std::make_shared<Texture>(
+            "gi_color",
+            TextureType::TwoDim,
+            getTextureProperties(TextureUsage::ColorBuffer));
+        _targets.cbGI->clear(halfSize.x, halfSize.y, PixelFormat::RGBA16F);
+        _targets.cbGI->init();
+
+        _targets.fbGI = std::make_shared<Framebuffer>();
+        _targets.fbGI->attachColorDepth(_targets.cbGI, _targets.dbCommonHalf);
+        _targets.fbGI->init();
+
+        _targets.cbGIBlur = std::make_shared<Texture>(
+            "gi_blur_color",
+            TextureType::TwoDim,
+            getTextureProperties(TextureUsage::ColorBuffer));
+        _targets.cbGIBlur->clear(halfSize.x, halfSize.y, PixelFormat::RGBA16F);
+        _targets.cbGIBlur->init();
+
+        _targets.fbGIBlur = std::make_shared<Framebuffer>();
+        _targets.fbGIBlur->attachColorDepth(_targets.cbGIBlur, _targets.dbCommonHalf);
+        _targets.fbGIBlur->init();
+
+        _targets.cbGIHistory = std::make_shared<Texture>(
+            "gi_history_color",
+            TextureType::TwoDim,
+            getTextureProperties(TextureUsage::ColorBuffer));
+        _targets.cbGIHistory->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
+        _targets.cbGIHistory->init();
+
+        _targets.fbGIHistory = std::make_shared<Framebuffer>();
+        _targets.fbGIHistory->attachColorDepth(_targets.cbGIHistory, nullptr);
+        _targets.fbGIHistory->init();
+    }
+
     // Output framebuffer
 
     _targets.cbOutput = std::make_unique<Texture>(
@@ -271,6 +326,50 @@ void PBRRenderPipeline::initRenderTargets() {
     _targets.fbOutput = std::make_unique<Framebuffer>();
     _targets.fbOutput->attachColorDepth(_targets.cbOutput, _targets.dbCommon);
     _targets.fbOutput->init();
+}
+
+void PBRRenderPipeline::applyBloom(Texture &scene, Framebuffer &destination, float threshold, float intensity) {
+    auto halfSize = detail::halfResolutionSize(_targetSize);
+
+    auto &extract = _shaderRegistry.get(ShaderProgramId::postBloomExtract);
+    _context.useProgram(extract);
+    extract.setUniform("uBloomThreshold", clampBloomThreshold(threshold));
+    _context.bindDrawFramebuffer(*_targets.fbPingHalf, {0});
+    _context.bindTexture(scene);
+    _context.withViewport(glm::ivec4(0, 0, halfSize), [this]() {
+        _context.clearColorDepth();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
+
+    applyGaussianBlur(*_targets.cbPingHalf, *_targets.fbPongHalf, halfSize, GaussianBlurParams {false, true});
+    applyGaussianBlur(*_targets.cbPongHalf, *_targets.fbPingHalf, halfSize, GaussianBlurParams {true, true});
+
+    auto &combine = _shaderRegistry.get(ShaderProgramId::postBloomCombine);
+    _context.useProgram(combine);
+    combine.setUniform("sBloomTex", 1);
+    combine.setUniform("uBloomIntensity", clampBloomIntensity(intensity));
+    _context.bindDrawFramebuffer(destination, {0});
+    _context.bindTexture(scene, TextureUnits::mainTex);
+    _context.bindTexture(*_targets.cbPingHalf, 1);
+    _context.withViewport(glm::ivec4(0, 0, _targetSize), [this]() {
+        _context.clearColorDepth();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
+}
+
+void PBRRenderPipeline::applyAdaptiveSharpen(Texture &scene, Framebuffer &destination) {
+    auto size = _targetSize;
+    _uniforms.setScreenEffect([&size](auto &se) {
+        se.screenResolution = glm::vec2(size);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+    });
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::postSharpenAdaptive));
+    _context.bindDrawFramebuffer(destination, {0});
+    _context.bindTexture(scene);
+    _context.withViewport(glm::ivec4(0, 0, size), [this]() {
+        _context.clearColorDepth();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
 }
 
 void PBRRenderPipeline::initSSAOSamples() {
@@ -296,8 +395,9 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
                                _textureRegistry,
                                _uniforms};
 
+    auto &dlaa = Dlaa::instance();
     glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
-    _context.withViewport(screenRect, [this, &pass, &screenRect, &effects]() {
+    _context.withViewport(screenRect, [this, &pass, &screenRect, &effects, &dlaa]() {
         // Shadows pass
         if (_passCallbacks.count(RenderPassName::DirLightShadowsPass) > 0) {
             beginDirLightShadowsPass();
@@ -315,8 +415,9 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             _passCallbacks.at(RenderPassName::OpaqueGeometry)(pass);
         }
         endOpaqueGeometryPass();
+        renderVelocity();
         if (_options.ssao || _options.ssr) {
-            auto halfSize = _targetSize / 2;
+            auto halfSize = detail::halfResolutionSize(_targetSize);
             if (_options.ssao) {
                 renderSSAO(kSSAOSampleRadius, kSSAOBias);
                 applyBoxBlur(*_targets.cbSSAO, *_targets.fbPingHalf, halfSize);
@@ -341,8 +442,17 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             }
         }
 
+        if (giActive()) {
+            renderSSGI();
+        }
+
         // Blur highlights
         combineOpaqueGeometry(effects.clearColor);
+        // A pipeline rebuild or a frame without bounce light leaves no history behind.
+        _giHistoryValid = giActive();
+        if (_giHistoryValid) {
+            _context.blitFramebuffer(*_targets.fbDeferredCombine, *_targets.fbGIHistory, screenRect, screenRect);
+        }
         applyGaussianBlur(
             *_targets.cbDeferredOpaque2,
             *_targets.fbPing,
@@ -380,6 +490,15 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
         }
         endTransparentGeometryPass();
         blendTransparentGeometry();
+        // DLAA works on the linear HDR frame, before tone mapping (the DLSS guide's placement); the
+        // world scene's jitter and camera were set when the frame began. FXAA gives way to it.
+        const bool dlaaOn = _options.lighting == 1 && dlaa.frameActive(_targetSize);
+        if (dlaaOn) {
+            applyDLAA(dlaa);
+        }
+        if (_options.lighting == 1) {
+            toneMap();
+        }
 
         // Post-processing pass
         beginPostProcessingPass();
@@ -387,23 +506,61 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             _passCallbacks.at(RenderPassName::PostProcessing)(pass);
         }
         endPostProcessingPass();
-        if (_options.fxaa && _options.sharpen) {
-            applyFXAA(*_targets.cbOutput, *_targets.fbPing, _targetSize);
-            applySharpen(*_targets.cbPing, *_targets.fbOutput, _targetSize, kSharpenAmount);
-        } else if (_options.fxaa || _options.sharpen) {
-            if (_options.fxaa) {
-                applyFXAA(*_targets.cbOutput, *_targets.fbPing, _targetSize);
-            } else {
-                applySharpen(*_targets.cbOutput, *_targets.fbPing, _targetSize, kSharpenAmount);
+        auto bloom = _options.pbr && _options.bloom;
+        auto route = detail::PBRPostProcessingRoute(bloom);
+        Texture *workingColor = _targets.cbOutput.get();
+        auto framebufferForTarget = [this](detail::PBRPostProcessingTarget target) -> Framebuffer & {
+            switch (target) {
+            case detail::PBRPostProcessingTarget::ping:
+                return *_targets.fbPing;
+            case detail::PBRPostProcessingTarget::pong:
+                return *_targets.fbPong;
+            case detail::PBRPostProcessingTarget::output:
+                return *_targets.fbOutput;
             }
+            throw std::logic_error("Unknown PBR post-processing target");
+        };
+        auto textureForTarget = [this](detail::PBRPostProcessingTarget target) -> Texture & {
+            switch (target) {
+            case detail::PBRPostProcessingTarget::ping:
+                return *_targets.cbPing;
+            case detail::PBRPostProcessingTarget::pong:
+                return *_targets.cbPong;
+            case detail::PBRPostProcessingTarget::output:
+                return *_targets.cbOutput;
+            }
+            throw std::logic_error("Unknown PBR post-processing target");
+        };
+
+        if (bloom) {
+            applyBloom(*workingColor, *_targets.fbPing, _options.bloomThreshold, _options.bloomIntensity);
+            workingColor = _targets.cbPing.get();
+        }
+        if (_options.fxaa && !dlaaOn) {
+            auto target = route.nextTarget();
+            applyFXAA(*workingColor, framebufferForTarget(target), _targetSize);
+            route.completeEffectPass();
+            workingColor = &textureForTarget(route.workingTarget());
+        }
+        if (_options.sharpen) {
+            auto target = route.nextTarget();
+            applyAdaptiveSharpen(*workingColor, framebufferForTarget(target));
+            route.completeEffectPass();
+            workingColor = &textureForTarget(route.workingTarget());
+        }
+        if (route.needsFinalBlit()) {
+            auto sourceTarget = route.workingTarget();
             _context.blitFramebuffer(
-                *_targets.fbPing,
+                framebufferForTarget(sourceTarget),
                 *_targets.fbOutput,
                 screenRect, screenRect);
         }
         applySpeedBlur(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
         applyDistortionOverlays(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
         applyVideoEffect(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
+        if (_options.debugVelocity) {
+            drawVelocity(*_targets.fbOutput, kVelocityDebugGain);
+        }
 
         // Draw debug elements (lines, points, etc.)
         beginDebugPass();
@@ -414,6 +571,7 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
 
         _context.resetDrawFramebuffer();
     });
+    dlaa.endFrame();
 
     return *_targets.cbOutput;
 }
@@ -439,7 +597,18 @@ void PBRRenderPipeline::endPointLightShadowsPass() {
 }
 
 void PBRRenderPipeline::beginOpaqueGeometryPass() {
-    _context.bindDrawFramebuffer(*_targets.fbOpaqueGeometry, {0, 1, 2, 3});
+    auto &opaqueModel = _shaderRegistry.get(ShaderProgramId::pbrOpaqueModel);
+    _context.useProgram(opaqueModel);
+    opaqueModel.setUniform("uMaterialDetail", _options.materialDetail);
+    opaqueModel.setUniform("uParallax", _options.parallax);
+    _uniforms.setGlobals([this](auto &globals) {
+        if (!_hasPrevViewProjection) {
+            _prevViewProjection = globals.cameraViewProjection;
+            _hasPrevViewProjection = true;
+        }
+        globals.prevViewProjection = _prevViewProjection;
+    });
+    _context.bindDrawFramebuffer(*_targets.fbOpaqueGeometry, {0, 1, 2, 3, 4});
     _context.clearColorDepth();
 }
 
@@ -447,7 +616,7 @@ void PBRRenderPipeline::endOpaqueGeometryPass() {
 }
 
 void PBRRenderPipeline::renderSSAO(float sampleRadius, float bias) {
-    auto size = _targetSize / 2;
+    auto size = detail::halfResolutionSize(_targetSize);
     _uniforms.setScreenEffect([&size, &sampleRadius, &bias](auto &se) {
         se.screenResolution = glm::vec2(size);
         se.screenResolutionRcp = 1.0f / se.screenResolution;
@@ -466,7 +635,7 @@ void PBRRenderPipeline::renderSSAO(float sampleRadius, float bias) {
 }
 
 void PBRRenderPipeline::renderSSR(float bias, float pixelStride, float maxSteps) {
-    auto size = _targetSize / 2;
+    auto size = detail::halfResolutionSize(_targetSize);
     _uniforms.setScreenEffect([&](auto &se) {
         se.screenResolution = glm::vec2(size);
         se.screenResolutionRcp = 1.0f / se.screenResolution;
@@ -486,10 +655,98 @@ void PBRRenderPipeline::renderSSR(float bias, float pixelStride, float maxSteps)
     });
 }
 
+// Opaque geometry writes its own motion vectors. Whatever it leaves at depth 1 (sky, background) gets the camera's
+// motion here.
+// shortcut: transparent and blended geometry, particles and the debug pass keep the vector of the opaque surface
+// behind them; upgrade when an upscaler needs a vector for them (separate reactive mask or a velocity-writing OIT pass).
+void PBRRenderPipeline::renderVelocity() {
+    _uniforms.setScreenEffect([this](auto &se) {
+        se.viewProjectionInv = glm::inverse(se.viewProjection);
+        se.prevViewProjection = _prevViewProjection;
+        _prevViewProjection = se.viewProjection;
+    });
+    _context.bindDrawFramebuffer(*_targets.fbVelocity, {0});
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrVelocity));
+    _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
+    _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+}
+
+// Copies the HDR frame, the opaque depth and the motion vectors into the images shared with the
+// upscaler, lets it run, and puts its result back where tone mapping reads. Any failure leaves the
+// frame as it was and DLAA switched off.
+void PBRRenderPipeline::applyDLAA(Dlaa &dlaa) {
+    // The shared framebuffers are bound behind the context's back.
+    _context.resetDrawFramebuffer();
+    _context.resetReadFramebuffer();
+    dlaa.bindInputs();
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrDlaaPrep));
+    _context.bindTexture(*_targets.cbPong);
+    _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
+    _context.bindTexture(*_targets.cbVelocity, TextureUnits::velocity);
+    _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    if (dlaa.evaluate()) {
+        _context.bindDrawFramebuffer(*_targets.fbPong, {0});
+        dlaa.resolve();
+    }
+    _context.resetDrawFramebuffer();
+    _context.resetReadFramebuffer();
+}
+
+void PBRRenderPipeline::drawVelocity(Framebuffer &dst, float debugGain) {
+    _uniforms.setScreenEffect([debugGain](auto &se) {
+        se.velocityDebugGain = debugGain;
+    });
+    _context.bindDrawFramebuffer(dst, {0});
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrVelocityDebug));
+    _context.bindTexture(*_targets.cbVelocity, TextureUnits::velocity);
+    _context.clearColorDepth();
+    _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+}
+
+bool PBRRenderPipeline::giActive() const {
+    return _options.lighting == 1 && _options.ssgi > 0.0f && _targets.cbGI;
+}
+
+// One diffuse bounce at half resolution: a short hemisphere ray march over the G-buffer that picks up the
+// previous frame's lit colour where it hits, then a depth and normal aware blur. The combine upsamples it.
+// shortcut: no previous-frame depth, so a surface that was hidden last frame can lend the colour of whatever
+// covered it; upgrade with a depth history if bleed from disocclusions shows.
+void PBRRenderPipeline::renderSSGI() {
+    auto size = _targetSize / 2;
+
+    auto &gather = _shaderRegistry.get(ShaderProgramId::pbrSSGI);
+    _context.useProgram(gather);
+    gather.setUniform("uGIHistoryValid", _giHistoryValid ? 1.0f : 0.0f);
+    _context.bindDrawFramebuffer(*_targets.fbGI, {0});
+    _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
+    _context.bindTexture(*_targets.cbGBufEyeNormal, TextureUnits::gBufEyeNormal);
+    _context.bindTexture(*_targets.cbVelocity, TextureUnits::velocity);
+    _context.bindTexture(*_targets.cbGIHistory, TextureUnits::giHistory);
+    _context.withViewport(glm::ivec4(0, 0, size.x, size.y), [this]() {
+        _context.clearColorDepth();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
+
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrSSGIBlur));
+    _context.bindDrawFramebuffer(*_targets.fbGIBlur, {0});
+    _context.bindTexture(*_targets.cbGI, TextureUnits::gi);
+    _context.withViewport(glm::ivec4(0, 0, size.x, size.y), [this]() {
+        _context.clearColorDepth();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
+}
+
 // The combine leaves the pixels where no geometry is drawn, which keep the
 // clear colour and no hilight.
 void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
-    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrCombine));
+    auto &combine = _shaderRegistry.get(ShaderProgramId::pbrCombine);
+    _context.useProgram(combine);
+    combine.setUniform("uBakedLightStrength", _options.bakedLightStrength);
+    if (_options.lighting == 1) {
+        combine.setUniform("uSSGI", giActive() ? _options.ssgi : 0.0f);
+        combine.setUniform("uContactShadows", _options.contactShadows ? 1.0f : 0.0f);
+        combine.setUniform("uSubsurface", _options.subsurface);
+    }
     _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0, 1});
     _context.bindTexture(*_targets.cbGBufDiffuse);
     _context.bindTexture(*_targets.cbGBufLightmap, TextureUnits::lightmap);
@@ -506,6 +763,9 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
     }
     if (_options.ssr) {
         _context.bindTexture(*_targets.cbSSR, TextureUnits::ssr);
+    }
+    if (giActive()) {
+        _context.bindTexture(*_targets.cbGIBlur, TextureUnits::gi);
     }
     _context.clearColorDepth();
     _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0});
@@ -528,11 +788,27 @@ void PBRRenderPipeline::endTransparentGeometryPass() {
 
 void PBRRenderPipeline::blendTransparentGeometry() {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitBlend));
-    _context.bindDrawFramebuffer(*_targets.fbOutput, {0});
+    // Modern lighting blends in linear HDR into the pong target, which is free
+    // by now, and tone maps from there into the output.
+    _context.bindDrawFramebuffer(_options.lighting == 1 ? *_targets.fbPong : *_targets.fbOutput, {0});
     _context.bindTexture(*_targets.cbDeferredOpaque1);
     _context.bindTexture(*_targets.cbDeferredOpaque2, TextureUnits::hilights);
     _context.bindTexture(*_targets.cbTransparentGeometry1, TextureUnits::oitAccum);
     _context.bindTexture(*_targets.cbTransparentGeometry2, TextureUnits::oitRevealage);
+    _context.clearColorDepth();
+    _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+}
+
+// Tone mapping is the single point where linear HDR becomes the gamma-encoded
+// LDR image: everything after it (lens flares, FXAA, sharpen, video effects)
+// works on the display image as it does with classic lighting.
+void PBRRenderPipeline::toneMap() {
+    _uniforms.setScreenEffect([this](auto &se) {
+        se.exposure = _options.exposure;
+    });
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrTonemap));
+    _context.bindDrawFramebuffer(*_targets.fbOutput, {0});
+    _context.bindTexture(*_targets.cbPong);
     _context.clearColorDepth();
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
 }

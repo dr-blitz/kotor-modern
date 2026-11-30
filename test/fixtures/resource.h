@@ -298,6 +298,15 @@ public:
     MOCK_METHOD(void, adoptPublishedSave, (SaveSlotDescriptor descriptor, std::shared_ptr<const SaveWorkingState> state), (override));
     MOCK_METHOD(std::set<std::string>, moduleNames, (), (override));
     MOCK_METHOD(std::set<std::string>, saveNames, (), (override));
+    MOCK_METHOD(std::vector<ModStatus>, mods, (), (const, override));
+    MOCK_METHOD(std::vector<ModCollision>, modCollisions, (), (const, override));
+    MOCK_METHOD(bool, setModEnabled, (const std::string &name, bool enabled), (override));
+    MOCK_METHOD(bool, moveMod, (const std::string &name, int direction), (override));
+    MOCK_METHOD(void, reloadMods, (), (override));
+    MOCK_METHOD(void, remountMods, (), (override));
+    MOCK_METHOD(bool, saveMods, (), (const, override));
+    MOCK_METHOD(const std::filesystem::path &, modsRoot, (), (const, override));
+    MOCK_METHOD(const std::filesystem::path &, modsFile, (), (const, override));
     MOCK_METHOD(ModuleSaveRules, moduleSaveRules, (const std::string &module), (override));
     MOCK_METHOD(std::vector<std::string>, saveGroupModules, (int group), (override));
 };

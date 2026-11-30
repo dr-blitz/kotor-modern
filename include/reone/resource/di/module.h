@@ -68,9 +68,13 @@ public:
                    audio::AudioOptions &audioOpt,
                    graphics::GraphicsModule &graphics,
                    audio::AudioModule &audio,
+                   std::filesystem::path modsRoot = {},
+                   std::filesystem::path modsFile = {},
                    OdysseyResourceRoots odysseyRoots = {}) :
         _gameId(gameId),
         _gamePath(std::move(gamePath)),
+        _modsRoot(std::move(modsRoot)),
+        _modsFile(std::move(modsFile)),
         _graphicsOpt(graphicsOpt),
         _audioOpt(audioOpt),
         _graphics(graphics),
@@ -122,6 +126,8 @@ public:
 private:
     GameID _gameId;
     std::filesystem::path _gamePath;
+    std::filesystem::path _modsRoot;
+    std::filesystem::path _modsFile;
     graphics::GraphicsOptions &_graphicsOpt;
     audio::AudioOptions &_audioOpt;
     graphics::GraphicsModule &_graphics;

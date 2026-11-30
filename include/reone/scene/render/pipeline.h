@@ -101,6 +101,11 @@ public:
 
     /** Renders the frame and lays \p effects over it. */
     virtual graphics::Texture &render(const FrameEffects &effects) = 0;
+
+    /** Camera motion of the last frame in UV units, RG16F; null where the pipeline has none. */
+    virtual graphics::Texture *velocity() { return nullptr; }
+    /** The opaque depth of the last frame; null where the pipeline has none. */
+    virtual graphics::Texture *sceneDepth() { return nullptr; }
 };
 
 class IRenderPipelineFactory {

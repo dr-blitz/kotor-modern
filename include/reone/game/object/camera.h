@@ -184,6 +184,8 @@ protected:
 
     int _projectionWidth {-1};
     int _projectionHeight {-1};
+    /** The field of view option the projection was last built from. */
+    int _projectionFov {0};
 
     /** The view angle in degrees, when set apart from the camera's own. */
     std::optional<float> _viewAngleOverride;

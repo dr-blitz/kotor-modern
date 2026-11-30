@@ -10,14 +10,26 @@
 #include "i_luma.glsl"
 #include "i_math.glsl"
 #include "i_shadowmap.glsl"
+#include "i_ssgi.glsl"
+#include "i_contactshadow.glsl"
 
 #include "i_pbr.glsl"
+
+uniform float uBakedLightStrength;
+// Modern lighting: bounce light strength (0 = no bounce light pass this frame) and contact shadows on/off.
+uniform float uSSGI;
+uniform float uContactShadows;
+// Modern lighting: how much of the baked sun a dynamic shadow (a character, a prop) takes from a lightmapped surface.
+const float kBakedShadowDepth = 0.6;
+// Wrap lighting strength on skin, 0 to 1.
+uniform float uSubsurface;
 
 uniform sampler2D sMainTex;
 uniform sampler2D sLightmap;
 uniform sampler2D sGBufSelfIllum;
 uniform sampler2D sGBufEyeNormal;
 uniform sampler2D sGBufDepth;
+uniform sampler2D sGI;
 uniform sampler2D sBRDFLUT;
 uniform sampler2DArray sShadowMap;
 uniform samplerCube sShadowMapCube;
@@ -49,7 +61,8 @@ void main() {
     vec4 lightmapSample = texture(sLightmap, uv);
     vec4 selfIllumSample = texture(sGBufSelfIllum, uv);
     vec3 eyePos = reconstructViewPos(uv, sGBufDepth);
-    vec3 eyeNormal = normalize(2.0 * texture(sGBufEyeNormal, uv).xyz - 1.0);
+    vec4 eyeNormalSample = texture(sGBufEyeNormal, uv);
+    vec3 eyeNormal = normalize(2.0 * eyeNormalSample.xyz - 1.0);
 #ifdef R_SSAO
     vec4 ssaoSample = texture(sSSAO, uv);
 #endif
@@ -65,13 +78,25 @@ void main() {
     vec3 albedo = gammaToLinear(mainTexSample.rgb);
     vec3 emission = gammaToLinear(selfIllumSample.rgb);
     float metallic = 0.0;
+#ifdef R_LIGHTING_MODERN
+    // Roughness comes from the G-buffer; 0 is written by passes that infer nothing (grass, debug meshes).
+    float roughness = eyeNormalSample.a > 0.0 ? eyeNormalSample.a : 0.85;
+#else
     float roughness = clamp(mainTexSample.a, 0.2, 1.0);
+#endif
 #ifdef R_SSAO
     float ao = ssaoSample.r;
 #else
     float ao = 1.0;
 #endif
-    int envMapDerivedLayer = int(round(selfIllumSample.a * 255.0));
+    int selfIllumAlpha = int(round(selfIllumSample.a * 255.0));
+#ifdef R_LIGHTING_MODERN
+    // The self illumination alpha carries the env map layer in its low 7 bits and the skin flag in bit 7.
+    bool skin = (selfIllumAlpha & 128) != 0;
+    int envMapDerivedLayer = selfIllumAlpha & 127;
+#else
+    int envMapDerivedLayer = selfIllumAlpha;
+#endif
     vec3 irradianceSample = texture(sIrradianceMapArray, vec4(R, envMapDerivedLayer)).rgb;
     vec3 prefilteredEnvMapSample = textureLod(sPrefilteredEnvMapArray, vec4(R, envMapDerivedLayer), roughness * MAX_REFLECTION_LOD).rgb;
 #ifdef R_SSR
@@ -86,10 +111,15 @@ void main() {
     bool envmapped;
     bool shadowsEnabled;
     bool fogEnabled;
-    unpackGeometryFeatures(lightmapSample.a, envmapped, shadowsEnabled, fogEnabled);
+    bool lightmapped;
+    unpackGeometryFeatures(lightmapSample.a, envmapped, shadowsEnabled, fogEnabled, lightmapped);
     environment *= int(envmapped);
+#ifdef R_LIGHTING_MODERN
+    metallic = unpackGeometryMetallic(lightmapSample.a);
+#endif
 
-    float shadow = getShadow(eyePos, fragPosWorld, normal, sShadowMap, sShadowMapCube);
+    float dynamicShadow = getShadow(eyePos, fragPosWorld, normal, sShadowMap, sShadowMapCube);
+    float shadow = dynamicShadow;
     shadow = max(shadow, 1.0 - rgbToLuma(lightmapSample.rgb));
     shadow *= int(shadowsEnabled);
 
@@ -106,8 +136,24 @@ void main() {
 
         vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
+#ifdef R_LIGHTING_MODERN
+        // The lightmap is baked diffuse irradiance and stands in for the world ambient where there is one.
+        vec3 irradiance = lightmapped
+                              ? uBakedLightStrength * gammaToLinear(lightmapSample.rgb) * (1.0 - kBakedShadowDepth * dynamicShadow * float(shadowsEnabled))
+                              : gammaToLinear(uWorldAmbientColor.rgb);
+#else
         vec3 irradiance = gammaToLinear(uWorldAmbientColor.rgb);
+#endif
         irradiance += int(envmapped) * gammaToLinear(irradianceSample);
+#ifdef R_LIGHTING_MODERN
+        // One diffuse bounce, in the same irradiance-over-pi units as the ambient.
+        if (uSSGI > 0.0) {
+            irradiance += uSSGI * upsampleGI(sGI, sGBufDepth, sGBufEyeNormal, ivec2(gl_FragCoord.xy), eyePos.z, eyeNormal);
+        }
+        // shortcut: contact shadows march for the first lights that matter at this pixel, not the strongest overall;
+        // upgrade by ranking lights per frame on the CPU.
+        int contactBudget = 3;
+#endif
 
         // lights
         {
@@ -134,6 +180,12 @@ void main() {
 
                     float NdotL = max(0.0, dot(normal, L));
                     float NdotH = max(0.0, dot(normal, H));
+#ifdef R_LIGHTING_MODERN
+                    if (uContactShadows > 0.0 && contactBudget > 0 && NdotL > 0.05 && rgbToLuma(radiance) * NdotL > 0.02) {
+                        --contactBudget;
+                        radiance *= 1.0 - contactShadow(eyePos + eyeNormal * 0.03, mat3(uView) * L, lightDist, sGBufDepth);
+                    }
+#endif
                     float VdotH = max(0.0, dot(V, H));
 
                     float D = PBR_distributionGGX(NdotH * NdotH, a2);
@@ -144,7 +196,17 @@ void main() {
                     vec3 kD = vec3(1.0) - F;
                     kD *= 1.0 - metallic;
 
+#ifdef R_LIGHTING_MODERN
+                    // Skin: the cosine wraps past the terminator and the wrapped part is tinted warm, standing in
+                    // for light scattered under the surface. Zero subsurface leaves plain NdotL.
+                    // Mirrors wrapLight() in graphics/surfacedetail.h.
+                    float wrap = 0.5 * uSubsurface;
+                    float wrapped = skin ? clamp((dot(normal, L) + wrap) / (1.0 + wrap), 0.0, 1.0) : NdotL;
+                    vec3 diffuseTerm = NdotL + (wrapped - NdotL) * vec3(1.0, 0.35, 0.2);
+                    directD += kD / PI * radiance * diffuseTerm;
+#else
                     directD += kD / PI * radiance * NdotL;
+#endif
                     directS += spec * radiance * NdotL;
                 }
             }
@@ -165,6 +227,22 @@ void main() {
     vec3 selfillumstep = step(1e-4, selfIllumSample.rgb);
     float selfillumed = max(selfillumstep.x, max(selfillumstep.y, selfillumstep.z));
 
+#ifdef R_LIGHTING_MODERN
+    // Linear HDR radiance; the tone-mapping pass encodes it. Fog is blended in linear space too.
+    vec3 color = (ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission)) * albedo;
+    if (uForceSight != 0) {
+        color = gammaToLinear(forceSightGrey(linearToGamma(min(vec3(1.0), color))));
+    } else {
+        color += ao * ambientS;
+        color += (1.0 - selfillumed) * (1.0 - shadow) * max(vec3(0.0), directS);
+    }
+    color = max(color, vec3(0.0));
+    color = mix(color, gammaToLinear(uFogColor.rgb), fog);
+
+    float alpha = step(0.0001, mainTexSample.a);
+    // Bloom source: what exceeds a luminance threshold on the HDR radiance of self-illuminated surfaces.
+    vec3 hilights = selfillumed * smoothstep(0.8, 1.0, rgbToLuma(color)) * color;
+#else
     vec3 color = min(vec3(1.0), ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission)) * albedo;
     if (uForceSight != 0) {
         color = forceSightGrey(linearToGamma(color));
@@ -177,6 +255,7 @@ void main() {
 
     float alpha = step(0.0001, mainTexSample.a);
     vec3 hilights = selfillumed * step(0.95, color) * color;
+#endif
 
     fragColor = vec4(color, alpha);
     fragHilights = vec4(hilights, 0.0);

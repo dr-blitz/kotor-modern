@@ -73,7 +73,11 @@ public:
     void registerCommand(std::string name, std::string description, CommandHandler handler) override;
     void printLine(const std::string &text) override;
 
-    void execute(std::string_view command);
+    /// Convenience for the callers that already hold a command line.
+    void execute(std::string_view command) { executeLine(command); }
+    void executeLine(std::string_view command) override;
+    std::vector<game::IConsole::CommandInfo> commandInfos() const override;
+    std::string outputText() override;
     void executeNextBatch();
 
 private:

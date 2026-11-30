@@ -29,6 +29,7 @@ set(GRAPHICS_HEADERS
     ${GRAPHICS_INCLUDE_DIR}/cursor.h
     ${GRAPHICS_INCLUDE_DIR}/di/module.h
     ${GRAPHICS_INCLUDE_DIR}/di/services.h
+    ${GRAPHICS_INCLUDE_DIR}/dlaa.h
     ${GRAPHICS_INCLUDE_DIR}/dxtutil.h
     ${GRAPHICS_INCLUDE_DIR}/font.h
     ${GRAPHICS_INCLUDE_DIR}/format/bwmreader.h
@@ -41,6 +42,8 @@ set(GRAPHICS_HEADERS
     ${GRAPHICS_INCLUDE_DIR}/format/tpcreader.h
     ${GRAPHICS_INCLUDE_DIR}/format/txireader.h
     ${GRAPHICS_INCLUDE_DIR}/framebuffer.h
+    ${GRAPHICS_INCLUDE_DIR}/framelimiter.h
+    ${GRAPHICS_INCLUDE_DIR}/jitter.h
     ${GRAPHICS_INCLUDE_DIR}/keyframetrack.h
     ${GRAPHICS_INCLUDE_DIR}/lipanimation.h
     ${GRAPHICS_INCLUDE_DIR}/lumautil.h
@@ -76,6 +79,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/context.cpp
     ${GRAPHICS_SOURCE_DIR}/cursor.cpp
     ${GRAPHICS_SOURCE_DIR}/di/module.cpp
+    ${GRAPHICS_SOURCE_DIR}/dlaa.cpp
     ${GRAPHICS_SOURCE_DIR}/dxtutil.cpp
     ${GRAPHICS_SOURCE_DIR}/font.cpp
     ${GRAPHICS_SOURCE_DIR}/format/bwmreader.cpp
@@ -88,6 +92,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/format/tpcreader.cpp
     ${GRAPHICS_SOURCE_DIR}/format/txireader.cpp
     ${GRAPHICS_SOURCE_DIR}/framebuffer.cpp
+    ${GRAPHICS_SOURCE_DIR}/framelimiter.cpp
     ${GRAPHICS_SOURCE_DIR}/lipanimation.cpp
     ${GRAPHICS_SOURCE_DIR}/mesh.cpp
     ${GRAPHICS_SOURCE_DIR}/meshregistry.cpp
@@ -114,6 +119,18 @@ set_source_files_properties(${CMAKE_SOURCE_DIR}/extern/glad/src/gl.c PROPERTIES 
 target_precompile_headers(graphics PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
 target_include_directories(graphics PRIVATE ${GLAD_INCLUDE_DIR})
 target_link_libraries(graphics PRIVATE ${OPENGL_LIBRARIES} ${CMAKE_DL_LIBS})
+
+if(WIN32)
+    target_link_libraries(graphics PRIVATE winmm) # timeBeginPeriod for the frame limiter
+endif()
+
+# Optional NVIDIA Streamline bridge (DLAA): headers only, the runtime DLLs are loaded at run time.
+set(REONE_STREAMLINE_SDK "" CACHE PATH "Root of the NVIDIA Streamline SDK; enables the optional DLAA bridge")
+if(WIN32 AND REONE_STREAMLINE_SDK)
+    target_compile_definitions(graphics PRIVATE REONE_STREAMLINE)
+    target_include_directories(graphics PRIVATE ${REONE_STREAMLINE_SDK}/include)
+    target_link_libraries(graphics PRIVATE d3d12 dxgi)
+endif()
 
 if(MSVC)
     target_link_libraries(graphics PRIVATE SDL3::SDL3)

@@ -52,6 +52,7 @@
 #include "location.h"
 #include "messagelog.h"
 #include "options.h"
+#include "outfit.h"
 #include "party.h"
 #include "pazaaksession.h"
 #include "presentationpointer.h"
@@ -77,6 +78,7 @@ namespace graphics {
 
 class Font;
 class Texture;
+class Window;
 
 }
 
@@ -119,6 +121,7 @@ class GalaxyMap;
 class GameGUI;
 class HUD;
 class InGameMenu;
+class ModernPanel;
 class LabStationPanel;
 class LoadingScreen;
 class MainMenu;
@@ -359,8 +362,37 @@ public:
 
     OptionsView &options() { return _options; }
     const OptionsView &options() const { return _options; }
+
+    /** Hands the game the window the settings panel changes; the engine calls this once. */
+    void setWindow(graphics::Window &window) { _window = &window; }
+    graphics::Window *window() const { return _window; }
+
+    /** Opens or closes the kotor-modern settings panel. */
+    void setModernPanelOpen(bool open);
+    /// Opens the modern panel on a tab, by tab-bar position (see `modern open`).
+    void openModernTab(int tab);
+    /// Reapplies the interface layout after a size or layout option changed.
+    void refreshGuiLayout();
+
+    /// Every console command registered so far. The panel lists these, so a
+    /// button and a typed command cannot drift apart.
+    const std::vector<IConsole::CommandInfo> &consoleCommands() const { return _consoleCommands; }
+    /// Runs a command line exactly as if it had been typed into the console.
+    void runConsole(const std::string &line) { _console.executeLine(line); }
+    IConsole &console() { return _console; }
     Party &party() { return _party; }
     const Party &party() const { return _party; }
+
+    /** The looks worn over the party's equipment, by the tag of the creature that wears each. */
+    const OutfitMap &outfits() const { return _outfits; }
+    /**
+     * Puts an outfit on a creature, or takes it off, and writes the sidecar at
+     * once. The equipment, and every statistic from it, is untouched: only the
+     * body model, its texture and the head drawn change.
+     */
+    void setCreatureOutfit(Creature &creature, std::optional<OutfitOverride> outfit);
+    /** Wears the outfits kept for the party, once the party is loaded. */
+    void applyOutfits();
     Combat &combat() { return _combat; }
     const Combat &combat() const { return _combat; }
     Journal &journal() { return _journal; }
@@ -930,6 +962,9 @@ public:
         return _screen;
     }
 
+    /** The settings panel's own state, which Escape closes before the game takes it. */
+    bool isModernPanelOpen() const;
+
     ServicesView &services() const { return _services; }
 
     /** True while a conversation owns the screen, i.e. a dialogue is running. */
@@ -1111,6 +1146,8 @@ public:
     void setMouseLook(bool on) { _options.game.mouse.mouseLook = on; }
     /** Write the mouse options to the configuration. */
     void saveMouseOptions() const;
+    /** Write the camera feel options to the configuration. */
+    void saveCameraOptions() const;
     /** Whether a busy leader in combat mode may be steered. */
     bool combatMovement() const { return _options.game.gameplay.combatMovement; }
     void setCombatMovement(bool on) { _options.game.gameplay.combatMovement = on; }
@@ -2036,6 +2073,14 @@ private:
     OptionsView &_options;
     ServicesView &_services;
     IConsole &_console;
+    std::vector<IConsole::CommandInfo> _consoleCommands;
+    /**
+     * The presentation window, which the engine owns and hands over after
+     * construction: the settings panel changes its mode and size directly.
+     * None in a game hosted without one (tests), where the panel leaves the
+     * window alone.
+     */
+    graphics::Window *_window {nullptr};
 
     // Tables
 
@@ -2363,6 +2408,8 @@ private:
     /** Where the system cursor is to be moved, until the driver takes it. */
     std::optional<glm::ivec2> _pointerWarp;
     bool _showImGui {false};
+    /** The kotor-modern settings panel and its badge; drawn every frame. */
+    std::unique_ptr<ModernPanel> _modernPanel;
 
     static constexpr uint32_t kFirstRuntimeObjectId = 2; // ids 0 and 1 are reserved
     uint32_t _nextObjectId {kFirstRuntimeObjectId};
@@ -2459,6 +2506,9 @@ private:
 
     RuntimeObjectRef<Object> _lastTarget;
     Party _party;
+    /** The outfits read at start; `outfits.json` next to the configuration. */
+    OutfitMap _outfits;
+    std::filesystem::path outfitsPath() const;
     Combat _combat;
     SwoopRace _swoopRace;
     Turret _turret;
@@ -3030,9 +3080,13 @@ private:
     void consoleGiveGold(const ConsoleArgs &tokens);
     void consoleGiveItem(const ConsoleArgs &tokens);
     void consoleHeal(const ConsoleArgs &tokens);
+    void consoleLightsabers(const ConsoleArgs &tokens);
     void consoleInvulnerability(const ConsoleArgs &tokens);
     void consoleWhereAmI(const ConsoleArgs &tokens);
     void consoleExplain(const ConsoleArgs &tokens);
+    void consoleMods(const ConsoleArgs &tokens);
+    void consoleUi(const ConsoleArgs &tokens);
+    void consoleInputState(const ConsoleArgs &tokens);
     void consoleWarp(const ConsoleArgs &tokens);
     void consoleCamera(const ConsoleArgs &tokens);
     void consoleCamPos(const ConsoleArgs &tokens);
@@ -3090,6 +3144,8 @@ private:
     void consoleTurretAim(const ConsoleArgs &tokens);
     void consoleTurretFire(const ConsoleArgs &tokens);
     void consoleShowImGui(const ConsoleArgs &tokens);
+    void consoleModern(const ConsoleArgs &tokens);
+    void consoleOutfit(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
 
     // END Console commands

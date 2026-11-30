@@ -128,6 +128,8 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/aabb.cpp
     ${TESTS_SOURCE_DIR}/graphics/context.cpp
     ${TESTS_SOURCE_DIR}/graphics/dxtutil.cpp
+    ${TESTS_SOURCE_DIR}/graphics/framelimiter.cpp
+    ${TESTS_SOURCE_DIR}/graphics/options.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/mdlmdxreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/tgareader.cpp
@@ -185,10 +187,12 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/sourcebuckets.cpp
     ${TESTS_SOURCE_DIR}/resource/sourcelifetimes.cpp
     ${TESTS_SOURCE_DIR}/resource/strings.cpp
+    ${TESTS_SOURCE_DIR}/scene/dynamiclight.cpp
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/graph.cpp
     ${TESTS_SOURCE_DIR}/scene/mesh.cpp
     ${TESTS_SOURCE_DIR}/scene/model.cpp
+    ${TESTS_SOURCE_DIR}/scene/lightrank.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
     ${TESTS_SOURCE_DIR}/scene/walk.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
@@ -245,3 +249,46 @@ if(MSVC)
 endif()
 
 add_test(NAME UnitTests COMMAND tests)
+
+# Dependency-free subset for a quick check of the modern-branch logic without the whole suite.
+option(REONE_MODERN_TESTS "build the small modern_tests executable" OFF)
+if(REONE_MODERN_TESTS)
+    if(WIN32)
+        add_executable(crash_probe ${TESTS_SOURCE_DIR}/crash/probe.cpp)
+        target_compile_options(crash_probe PRIVATE /FI${CMAKE_SOURCE_DIR}/src/pch.h)
+        target_link_libraries(crash_probe PRIVATE system)
+        set_target_properties(crash_probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
+    endif()
+    add_executable(modern_tests
+        ${TESTS_SOURCE_DIR}/graphics/framelimiter.cpp
+        ${TESTS_SOURCE_DIR}/graphics/options.cpp
+        ${TESTS_SOURCE_DIR}/graphics/velocity.cpp
+        ${TESTS_SOURCE_DIR}/graphics/jitter.cpp
+        ${TESTS_SOURCE_DIR}/graphics/tonemap.cpp
+        ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
+        ${TESTS_SOURCE_DIR}/graphics/ssgi.cpp
+        ${TESTS_SOURCE_DIR}/graphics/shadow.cpp
+        ${TESTS_SOURCE_DIR}/graphics/materialguess.cpp
+        ${TESTS_SOURCE_DIR}/scene/lightrank.cpp
+        ${TESTS_SOURCE_DIR}/scene/pbrpostprocessing.cpp
+        ${TESTS_SOURCE_DIR}/game/options.cpp
+        ${TESTS_SOURCE_DIR}/apps/engine/optionsparser.cpp
+        ${TESTS_SOURCE_DIR}/gui/layout.cpp
+        ${TESTS_SOURCE_DIR}/game/camera_feel.cpp
+        ${TESTS_SOURCE_DIR}/game/outfit.cpp
+        ${TESTS_SOURCE_DIR}/resource/modsettings.cpp
+        ${TESTS_SOURCE_DIR}/crash/dump.cpp
+        ${CMAKE_SOURCE_DIR}/src/libs/game/outfit.cpp
+        ${CMAKE_SOURCE_DIR}/src/libs/game/menupresentation.cpp
+        ${CMAKE_SOURCE_DIR}/src/apps/engine/optionsparser.cpp
+        ${CMAKE_SOURCE_DIR}/src/libs/graphics/framelimiter.cpp
+        ${CMAKE_SOURCE_DIR}/src/libs/resource/modsettings.cpp)
+    if(WIN32)
+        add_dependencies(modern_tests crash_probe)
+    endif()
+    set_target_properties(modern_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
+    target_include_directories(modern_tests PRIVATE ${REONE_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/src/apps/engine)
+    # outfit.cpp is normally compiled under src/pch.h. This target has no PCH.
+    target_compile_options(modern_tests PRIVATE /FI${CMAKE_SOURCE_DIR}/src/pch.h)
+    target_link_libraries(modern_tests PRIVATE GTest::gtest_main ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} $<$<BOOL:${WIN32}>:winmm>)
+endif()

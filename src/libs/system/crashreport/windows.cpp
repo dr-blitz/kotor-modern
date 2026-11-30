@@ -25,8 +25,11 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dbghelp.h>
 
 #include "report.h"
+
+#pragma comment(lib, "dbghelp.lib")
 
 namespace reone::crashreport {
 
@@ -182,6 +185,61 @@ static const char *describeExceptionCode(DWORD code) {
     }
 }
 
+// Dumps land in crashes\ under the process working directory. The launch
+// scripts use modern\run\<name> as that directory.
+static void writeCrashDump(EXCEPTION_POINTERS *info) {
+    CreateDirectoryA("crashes", nullptr);
+    SYSTEMTIME now {};
+    GetSystemTime(&now);
+    char stem[96];
+    wsprintfA(stem, "crashes\\crash-%lu-%04u%02u%02u-%02u%02u%02u",
+              GetCurrentProcessId(), now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+    char dumpPath[128];
+    char logPath[128];
+    wsprintfA(dumpPath, "%s.dmp", stem);
+    wsprintfA(logPath, "%s.txt", stem);
+
+    HANDLE file = CreateFileA(dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION exception {};
+        exception.ThreadId = GetCurrentThreadId();
+        exception.ExceptionPointers = info;
+        exception.ClientPointers = FALSE;
+        MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, &exception, nullptr, nullptr);
+        CloseHandle(file);
+    }
+
+    HANDLE log = CreateFileA(logPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    const CONTEXT *context = info && info->ContextRecord ? info->ContextRecord : nullptr;
+    const EXCEPTION_RECORD *record = info ? info->ExceptionRecord : nullptr;
+    char line[256];
+    int length = wsprintfA(line, "code=0x%08lx address=%p\r\n",
+                            record ? record->ExceptionCode : 0,
+                            record ? record->ExceptionAddress : nullptr);
+    DWORD written = 0;
+    WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
+    if (context) {
+        length = wsprintfA(line, "rip=%p rsp=%p rbp=%p rax=%p rbx=%p rcx=%p rdx=%p rsi=%p rdi=%p\r\n",
+                            reinterpret_cast<void *>(context->Rip), reinterpret_cast<void *>(context->Rsp),
+                            reinterpret_cast<void *>(context->Rbp), reinterpret_cast<void *>(context->Rax),
+                            reinterpret_cast<void *>(context->Rbx), reinterpret_cast<void *>(context->Rcx),
+                            reinterpret_cast<void *>(context->Rdx), reinterpret_cast<void *>(context->Rsi),
+                            reinterpret_cast<void *>(context->Rdi));
+        WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
+    }
+    CloseHandle(log);
+}
+
+// First-chance exceptions include C++ throws the program catches. The handler
+// does not dump those; the unhandled filter does, then lets Windows continue
+// its own reporting.
+static LONG CALLBACK onVectoredException(EXCEPTION_POINTERS *) {
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 // Both C runtimes turn only a main-thread access violation into SIGSEGV, and
 // this filter sees an unhandled exception on any thread. Windows Error
 // Reporting and debuggers still see the crash afterwards.
@@ -218,6 +276,7 @@ static LONG WINAPI onUnhandledException(EXCEPTION_POINTERS *info) {
     case Claim::Again:
         return EXCEPTION_CONTINUE_SEARCH;
     case Claim::First:
+        writeCrashDump(info);
         break;
     }
     FixedLine what;
@@ -238,6 +297,7 @@ void installHandlers() {
     g_framesReady = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     // MSVC's runtime filter turns C++ exceptions into std::terminate, and
     // MinGW's turns crashes into the signals no longer handled here.
+    AddVectoredExceptionHandler(1, onVectoredException);
     g_runtimeFilter = SetUnhandledExceptionFilter(onUnhandledException);
     // Windows raises crashes as structured exceptions, which the filter
     // reports, so abort is its only fatal signal. Installing fails only for an

@@ -55,11 +55,22 @@ public:
 
     /** Under Force Sight, whether the surface glows. */
     bool forceGlow {false};
+    /** Modern lighting: the surface is human skin and gets subsurface wrap lighting. */
+    bool skinTone {false};
+    bool relief {false};
     /**
      * Under Force Sight, the glow colour of a glowing surface, or the alpha
      * the grey of any other surface is drawn with.
      */
     glm::vec4 forceSightColor {0.0f, 0.0f, 0.0f, 1.0f};
+
+    /**
+     * The model matrix of the previous frame, for motion vectors; the current
+     * one when absent (nothing moved, or no previous frame).
+     */
+    std::optional<glm::mat4> prevTransform;
+    /** The bone palette of the previous frame (kMaxBones entries); the current one when null. */
+    const std::vector<glm::mat4> *prevBones {nullptr};
 
     bool staticObject {false};
     bool affectedByShadows {false};

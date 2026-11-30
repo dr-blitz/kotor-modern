@@ -2,3 +2,11 @@
 .vs/
 .vscode/
 build/
+build-*/
+modern/run/
+modern/logs/
+vendor/
+*.dmp
+*.tga
+modern/reports/*.png
+modern/dist/

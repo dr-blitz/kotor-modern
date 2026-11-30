@@ -61,6 +61,12 @@ static const std::string kFragPBRGrass = "f_pbr_grass";
 static const std::string kFragPBROpaqueModel = "f_pbr_opaqmodel";
 static const std::string kFragPBRSSAO = "f_pbr_ssao";
 static const std::string kFragPBRSSR = "f_pbr_ssr";
+static const std::string kFragPBRSSGI = "f_pbr_ssgi";
+static const std::string kFragPBRSSGIBlur = "f_pbr_ssgiblur";
+static const std::string kFragPBRVelocity = "f_pbr_velocity";
+static const std::string kFragPBRVelocityDebug = "f_pbr_velview";
+static const std::string kFragPBRDlaaPrep = "f_pbr_dlaaprep";
+static const std::string kFragPBRTonemap = "f_pbr_tonemap";
 static const std::string kFragPBRWalkmesh = "f_pbr_walkmesh";
 static const std::string kFragNull = "f_null";
 static const std::string kFragOITBlend = "f_oit_blend";
@@ -71,6 +77,9 @@ static const std::string kFragOITProjectedBeam = "f_oit_projbeam";
 static const std::string kFragPointLightShadows = "f_ptlightshadow";
 static const std::string kFragPostBoxBlur4 = "f_pp_boxblur4";
 static const std::string kFragPostFXAA = "f_pp_fxaa";
+static const std::string kFragPostBloomExtract = "f_pp_bloomx";
+static const std::string kFragPostBloomCombine = "f_pp_bloomc";
+static const std::string kFragPostSharpenAdaptive = "f_pp_sharpada";
 static const std::string kFragPostGaussianBlur13 = "f_pp_gausblur13";
 static const std::string kFragPostGaussianBlur9 = "f_pp_gausblur9";
 static const std::string kFragPostMedianFilter3 = "f_pp_medianfilt3";
@@ -122,6 +131,12 @@ void Shaders::init() {
     auto fragPBROpaqueModel = initShader(ShaderType::Fragment, kFragPBROpaqueModel);
     auto fragPBRSSAO = initShader(ShaderType::Fragment, kFragPBRSSAO);
     auto fragPBRSSR = initShader(ShaderType::Fragment, kFragPBRSSR);
+    auto fragPBRSSGI = initShader(ShaderType::Fragment, kFragPBRSSGI);
+    auto fragPBRSSGIBlur = initShader(ShaderType::Fragment, kFragPBRSSGIBlur);
+    auto fragPBRVelocity = initShader(ShaderType::Fragment, kFragPBRVelocity);
+    auto fragPBRVelocityDebug = initShader(ShaderType::Fragment, kFragPBRVelocityDebug);
+    auto fragPBRDlaaPrep = initShader(ShaderType::Fragment, kFragPBRDlaaPrep);
+    auto fragPBRTonemap = initShader(ShaderType::Fragment, kFragPBRTonemap);
     auto fragPBRWalkmesh = initShader(ShaderType::Fragment, kFragPBRWalkmesh);
     auto fragNull = initShader(ShaderType::Fragment, kFragNull);
     auto fragOITBlend = initShader(ShaderType::Fragment, kFragOITBlend);
@@ -132,6 +147,9 @@ void Shaders::init() {
     auto fragPointLightShadows = initShader(ShaderType::Fragment, kFragPointLightShadows);
     auto fragPostBoxBlur4 = initShader(ShaderType::Fragment, kFragPostBoxBlur4);
     auto fragPostFXAA = initShader(ShaderType::Fragment, kFragPostFXAA);
+    auto fragPostBloomExtract = initShader(ShaderType::Fragment, kFragPostBloomExtract);
+    auto fragPostBloomCombine = initShader(ShaderType::Fragment, kFragPostBloomCombine);
+    auto fragPostSharpenAdaptive = initShader(ShaderType::Fragment, kFragPostSharpenAdaptive);
     auto fragPostGaussianBlur13 = initShader(ShaderType::Fragment, kFragPostGaussianBlur13);
     auto fragPostGaussianBlur9 = initShader(ShaderType::Fragment, kFragPostGaussianBlur9);
     auto fragPostMedianFilter3 = initShader(ShaderType::Fragment, kFragPostMedianFilter3);
@@ -162,6 +180,12 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::pbrOpaqueModel, initShaderProgram({vertModel, fragPBROpaqueModel}));
     _shaderRegistry.add(ShaderProgramId::pbrSSAO, initShaderProgram({vertPassthrough, fragPBRSSAO}));
     _shaderRegistry.add(ShaderProgramId::pbrSSR, initShaderProgram({vertPassthrough, fragPBRSSR}));
+    _shaderRegistry.add(ShaderProgramId::pbrSSGI, initShaderProgram({vertPassthrough, fragPBRSSGI}));
+    _shaderRegistry.add(ShaderProgramId::pbrSSGIBlur, initShaderProgram({vertPassthrough, fragPBRSSGIBlur}));
+    _shaderRegistry.add(ShaderProgramId::pbrVelocity, initShaderProgram({vertPassthrough, fragPBRVelocity}));
+    _shaderRegistry.add(ShaderProgramId::pbrVelocityDebug, initShaderProgram({vertPassthrough, fragPBRVelocityDebug}));
+    _shaderRegistry.add(ShaderProgramId::pbrDlaaPrep, initShaderProgram({vertPassthrough, fragPBRDlaaPrep}));
+    _shaderRegistry.add(ShaderProgramId::pbrTonemap, initShaderProgram({vertPassthrough, fragPBRTonemap}));
     _shaderRegistry.add(ShaderProgramId::pbrWalkmesh, initShaderProgram({vertWalkmesh, fragPBRWalkmesh}));
     _shaderRegistry.add(ShaderProgramId::dirLightShadows, initShaderProgram({vertShadows, geomDirLightShadows, fragNull}));
     _shaderRegistry.add(ShaderProgramId::mvpColor, initShaderProgram({vertMVP, fragColor}));
@@ -177,6 +201,9 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::pointLightShadows, initShaderProgram({vertShadows, geomPointLightShadows, fragPointLightShadows}));
     _shaderRegistry.add(ShaderProgramId::postBoxBlur4, initShaderProgram({vertPassthrough, fragPostBoxBlur4}));
     _shaderRegistry.add(ShaderProgramId::postFXAA, initShaderProgram({vertPassthrough, fragPostFXAA}));
+    _shaderRegistry.add(ShaderProgramId::postBloomExtract, initShaderProgram({vertPassthrough, fragPostBloomExtract}));
+    _shaderRegistry.add(ShaderProgramId::postBloomCombine, initShaderProgram({vertPassthrough, fragPostBloomCombine}));
+    _shaderRegistry.add(ShaderProgramId::postSharpenAdaptive, initShaderProgram({vertPassthrough, fragPostSharpenAdaptive}));
     _shaderRegistry.add(ShaderProgramId::postGaussianBlur13, initShaderProgram({vertPassthrough, fragPostGaussianBlur13}));
     _shaderRegistry.add(ShaderProgramId::postGaussianBlur9, initShaderProgram({vertPassthrough, fragPostGaussianBlur9}));
     _shaderRegistry.add(ShaderProgramId::postMedianFilter3, initShaderProgram({vertPassthrough, fragPostMedianFilter3}));
@@ -241,6 +268,9 @@ std::shared_ptr<Shader> Shaders::initShader(ShaderType type, std::string resRef)
     if (_graphicsOpt.ssao) {
         defines.append("#define R_SSAO\n");
     }
+    if (_graphicsOpt.lighting == 1) {
+        defines.append("#define R_LIGHTING_MODERN\n");
+    }
     if (!defines.empty()) {
         defines.append("\n");
         sources.push_front(defines.string());
@@ -267,6 +297,9 @@ std::shared_ptr<ShaderProgram> Shaders::initShaderProgram(std::vector<std::share
     program->setUniform("sGBufEyeNormal", TextureUnits::gBufEyeNormal);
     program->setUniform("sSSAO", TextureUnits::ssao);
     program->setUniform("sSSR", TextureUnits::ssr);
+    program->setUniform("sVelocity", TextureUnits::velocity);
+    program->setUniform("sGIHistory", TextureUnits::giHistory);
+    program->setUniform("sGI", TextureUnits::gi);
     program->setUniform("sHilights", TextureUnits::hilights);
     program->setUniform("sOITAccum", TextureUnits::oitAccum);
     program->setUniform("sOITRevealage", TextureUnits::oitRevealage);

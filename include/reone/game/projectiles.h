@@ -146,6 +146,8 @@ public:
 
 private:
     struct ActiveProjectile;
+    /** Lights of bolts that have ended, to light the next ones; scene nodes are never given back. */
+    struct LightPool;
 
     /** A weapondischarge.2da row; a row without shots has no spec. */
     struct Discharge {
@@ -156,6 +158,7 @@ private:
     resource::TwoDAs &_twoDas;
 
     std::vector<std::shared_ptr<ActiveProjectile>> _active;
+    std::shared_ptr<LightPool> _lightPool;
     uint64_t _nextPresentationId {1};
     /** Successive burst projectiles set out to alternate sides. */
     bool _burstWentLeft {false};

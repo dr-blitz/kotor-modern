@@ -61,6 +61,10 @@ public:
     void setRadius(float radius) { _radius = radius; }
     void setMultiplier(float multiplier) { _multiplier = multiplier; }
 
+    /** A priority light outranks every other but a directional one when the closest are picked. */
+    bool isPriority() const { return _priority; }
+    void setPriority(bool priority) { _priority = priority; }
+
     // Fading
 
     bool isActive() const { return _active; }
@@ -78,6 +82,7 @@ private:
     glm::vec3 _color {0.0f};
     float _radius {0.0f};
     float _multiplier {0.0f};
+    bool _priority {false};
 
     // Fading
 

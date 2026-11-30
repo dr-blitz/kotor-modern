@@ -1,0 +1,31 @@
+# title: Lightsaber in a dark corridor (Taris undercity)
+# shows: The wielder's blade is a point light: green light on the armour, floor and walls of an otherwise dark passage.
+# look: Green spill on the walls and floor next to the blade, and on the wielder; bloom around the blade without clipping.
+# compare: showcase-nosaber, showcase-nogi, showcase-noparallax
+pause 30
+skipmovie
+warp tar_m03aa
+pause 600
+skipmovie
+spawncreature p_bastilla 9001
+pause 30
+selectobjectbyid 9001
+setposition 320.4 218.8 9.2
+lightsabers 0 g_w_lghtsbr03
+pause 30
+lightsabers 1
+pause 30
+camera free
+campos 316.5 221.5 10.5
+camlook 320.4 218.8 10.0
+pause 40
+capture shots/a-corridor.tga 1
+campos 323.5 217.0 10.5
+camlook 320.4 218.8 10.0
+pause 40
+capture shots/b-side.tga 1
+campos 318.6 216.8 10.0
+camlook 320.4 218.8 10.0
+pause 40
+capture shots/c-low.tga 1
+quit

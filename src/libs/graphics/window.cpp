@@ -58,9 +58,6 @@ void Window::init() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     int flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if (_options.fullscreen) {
-        flags |= SDL_WINDOW_FULLSCREEN;
-    }
     if (_options.headless) {
         flags |= SDL_WINDOW_HIDDEN;
     }
@@ -73,15 +70,7 @@ void Window::init() {
         throw std::runtime_error("SDL_CreateWindow failed: " + std::string(SDL_GetError()));
     }
     _windowID = SDL_GetWindowID(_window);
-    // Fullscreen with a refresh rate takes the display mode nearest the size
-    // and rate; without one it keeps the desktop's mode.
-    if (_options.fullscreen && _options.refreshRate > 0) {
-        SDL_DisplayMode mode;
-        if (SDL_GetClosestFullscreenDisplayMode(SDL_GetPrimaryDisplay(), _options.width, _options.height,
-                                                static_cast<float>(_options.refreshRate), false, &mode)) {
-            SDL_SetWindowFullscreenMode(_window, &mode);
-        }
-    }
+    applyMode();
     _context = SDL_GL_CreateContext(_window);
     if (!_context) {
         throw std::runtime_error("SDL_GL_CreateContext failed: " + std::string(SDL_GetError()));
@@ -90,6 +79,50 @@ void Window::init() {
     SDL_GL_SetSwapInterval(_vsync ? 1 : 0);
 
     _inited = true;
+}
+
+void Window::applyMode() {
+    checkMainThread();
+    if (!_window) {
+        return;
+    }
+    const int width = _options.width * _options.winScale / 100;
+    const int height = _options.height * _options.winScale / 100;
+    switch (_options.windowMode) {
+    case WindowMode::Borderless:
+        // No mode means the desktop's own.
+        SDL_SetWindowFullscreenMode(_window, nullptr);
+        SDL_SetWindowFullscreen(_window, true);
+        break;
+    case WindowMode::Fullscreen: {
+        // With a refresh rate fullscreen takes the display mode nearest the
+        // size and rate; without one it keeps the desktop's mode.
+        SDL_DisplayMode mode;
+        if (_options.refreshRate > 0 &&
+            SDL_GetClosestFullscreenDisplayMode(SDL_GetPrimaryDisplay(), _options.width, _options.height,
+                                                static_cast<float>(_options.refreshRate), false, &mode)) {
+            SDL_SetWindowFullscreenMode(_window, &mode);
+        } else {
+            SDL_SetWindowFullscreenMode(_window, nullptr);
+        }
+        SDL_SetWindowFullscreen(_window, true);
+        break;
+    }
+    case WindowMode::Windowed:
+        SDL_SetWindowFullscreen(_window, false);
+        SDL_SyncWindow(_window);
+        SDL_SetWindowSize(_window, width, height);
+        SDL_SetWindowPosition(_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        break;
+    }
+    // The pixel size changes before the next frame, not after the call.
+    SDL_SyncWindow(_window);
+}
+
+void Window::setResolution(int width, int height) {
+    _options.width = width;
+    _options.height = height;
+    applyMode();
 }
 
 void Window::deinit() {
@@ -187,6 +220,12 @@ void Window::swap() {
         _vsync = _options.vsync;
         SDL_GL_SetSwapInterval(_vsync ? 1 : 0);
     }
+    // The only present. The pipeline has already blitted its color target to
+    // the default framebuffer, and ImGui, the console and the profiler have
+    // already drawn into that same framebuffer. A swap hook (ReShade on
+    // SDL_GL_SwapWindow / wglSwapBuffers) therefore sees the composed image.
+    // Do not draw the overlay after this call, and do not blit the scene
+    // target here: either one would put the hook between the scene and the UI.
     SDL_GL_SwapWindow(_window);
 }
 

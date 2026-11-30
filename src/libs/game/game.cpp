@@ -66,6 +66,8 @@
 #include "reone/game/gui/dialog.h"
 #include "reone/game/gui/galaxymap.h"
 #include "reone/game/gui/hud.h"
+#include "gui/modern/modernpanel.h"
+#include "reone/game/object/camera/feel.h"
 #include "reone/game/gui/ingame.h"
 #include "reone/game/gui/loadscreen.h"
 #include "reone/game/gui/mainmenu.h"
@@ -880,6 +882,7 @@ Game::~Game() {
 }
 
 void Game::init() {
+    _modernPanel = std::make_unique<ModernPanel>();
     _options.game.activeKeybindsIndex = loadActiveKeybinds(_options.game.configurationPath, _options.game.activeKeybindsIndex);
     for (int i = 0; i < _options.game.keybinds.size(); ++i) {
         _options.game.keybinds.at(i) = KeybindOptions::load(_options.game.configurationPath, i);
@@ -908,10 +911,12 @@ void Game::init() {
         throw ValidationException("Invalid difficulty level in configuration: " + std::to_string(_options.game.clientDifficulty));
     }
     _options.game.mouse = MouseOptions::load(_options.game.configurationPath);
+    _options.game.camera = CameraOptions::load(_options.game.configurationPath);
     _options.game.gameplay = GameplayOptions::load(_options.game.configurationPath);
     _options.game.moviesShown = loadMoviesShown(_options.game.configurationPath);
     _options.game.unlockedPlanetSongs = loadUnlockedPlanetSongs(_options.game.configurationPath);
     _options.game.gameCompleted = loadGameCompleted(_options.game.configurationPath, _options.game.gameCompleted);
+    _outfits = loadOutfits(outfitsPath());
     initConsole();
     initTables();
     loadTooltipPanel();
@@ -1127,6 +1132,11 @@ void Game::registerConsoleCommand(std::string name, std::string description, Con
                 _cheatUsed = true;
             }
         });
+    const bool known = std::any_of(_consoleCommands.begin(), _consoleCommands.end(),
+                                   [&name](const auto &command) { return command.name == name; });
+    if (!known) {
+        _consoleCommands.push_back(IConsole::CommandInfo {std::move(name), std::move(description)});
+    }
 }
 
 void Game::initConsole() {
@@ -1158,6 +1168,7 @@ void Game::initConsole() {
     registerConsoleCommand("givexp", "give experience to selected creature", &Game::consoleGiveXP);
     registerConsoleCommand("givegold", "give credits to the party", &Game::consoleGiveGold);
     registerConsoleCommand("giveitem", "give an item to the party", &Game::consoleGiveItem);
+    registerConsoleCommand("lightsabers", "light or put out the lightsabers held by the selected creature or the leader: lightsabers 1|0 [item_tpl]", &Game::consoleLightsabers);
     registerConsoleCommand("heal", "fully heal and revive the party leader", &Game::consoleHeal);
     registerConsoleCommand("invulnerability", "toggle god mode for the party", &Game::consoleInvulnerability);
     registerConsoleCommand("whereami", "print the module and the party leader's position", &Game::consoleWhereAmI);
@@ -1208,6 +1219,12 @@ void Game::initConsole() {
         registerConsoleCommand("turretfire", "press the turret's trigger once", &Game::consoleTurretFire);
         registerConsoleCommand("showimgui", "open imgui demo", &Game::consoleShowImGui);
     }
+    // The settings panel is not a developer tool: every run can open it.
+    registerConsoleCommand("modern", "open or close the kotor-modern settings panel: modern [1|0]", &Game::consoleModern);
+    registerConsoleCommand("inputstate", "print the screen and the settings panel state, for a scripted check", &Game::consoleInputState);
+    registerConsoleCommand("outfit", "wear a look over the equipped armour: outfit status|equip|wear|head|armour|clear", &Game::consoleOutfit);
+    registerConsoleCommand("mods", "load-order mods: mods list | enable <name> | disable <name> | up <name> | down <name> | explain <resref.ext> | reload | apply | save", &Game::consoleMods);
+    registerConsoleCommand("ui", "interface layout: ui aspect <fit|stretch|fill> | anchor <center|left|right|top|bottom|corner> | hudsafe <0|1> | modernui <0|1> | scale <pct> | status", &Game::consoleUi);
 }
 
 std::shared_ptr<Spell> Game::getSpell(SpellType type) const {
@@ -1424,6 +1441,9 @@ std::optional<glm::ivec2> Game::consumePointerWarp() {
 // included; a pause asked for during it is taken at its end.
 void Game::update(float frameTime) {
     updateFrame(frameTime);
+    // Drawn every frame, including the ones that stop early: a waiting script
+    // or a movie must not take the settings panel's keys and badge away.
+    updateImGui(frameTime);
     applyPauseRequest();
 }
 
@@ -1715,9 +1735,6 @@ void Game::updateFrame(float frameTime) {
     if (!_paused) {
         updateDrawDebug(dt);
     }
-    if (_showImGui) {
-        updateImGui(dt);
-    }
 }
 
 void Game::render() {
@@ -1750,6 +1767,22 @@ bool Game::handleKeyDown(const input::KeyEvent &event) {
     }
     if (_gameOver && handleDeathSequenceKey(event)) {
         return true;
+    }
+
+    // Escape in play opens the in-game menu on its options tab and closes it
+    // again, as the original does; it is no keymap row there either, so it is
+    // not rebindable. Free-look takes the first press to leave itself, above,
+    // and so does the death sequence. A page open inside a tab takes its own
+    // Escape before this, in the GUI.
+    if (event.code == input::KeyCode::Escape) {
+        if (_screen == Screen::InGame) {
+            openInGameMenu(InGameMenuTab::Options);
+            return true;
+        }
+        if (_screen == Screen::InGameMenu && _inGame) {
+            openInGame();
+            return true;
+        }
     }
 
     if (handleDeveloperKeyDown(event)) {
@@ -3163,6 +3196,9 @@ void Game::publishPartyRuntimeState(
     } else {
         _party.addMember(kNpcPlayer, actualPlayer);
     }
+    // The looks kept for the party go on once it is whole, whether it came
+    // from a save or starts fresh.
+    applyOutfits();
 }
 
 void Game::registerSavedPartyIdentities(
@@ -3639,6 +3675,7 @@ void Game::loadDefaultParty() {
         _party.addAvailableMember(1, companion);
         _party.addMember(1, companion);
     }
+    applyOutfits();
 }
 
 void Game::setCursorType(CursorType type) {
@@ -7180,6 +7217,10 @@ void Game::saveMouseOptions() const {
     _options.game.mouse.save(_options.game.configurationPath);
 }
 
+void Game::saveCameraOptions() const {
+    _options.game.camera.save(_options.game.configurationPath);
+}
+
 void Game::saveGameplayOptions() const {
     _options.game.gameplay.save(_options.game.configurationPath);
 }
@@ -7196,6 +7237,42 @@ void Game::saveSoundOptions() const {
 
 void Game::saveGraphicsOptions() const {
     reone::game::saveGraphicsOptions(_options.game.configurationPath, _options.graphics);
+}
+
+// The sidecar sits next to the configuration, so a working directory keeps
+// its own outfits and the game's own files are never written.
+std::filesystem::path Game::outfitsPath() const {
+    const auto &configuration = _options.game.configurationPath;
+    return configuration.has_parent_path() ? configuration.parent_path() / "outfits.json"
+                                           : std::filesystem::path("outfits.json");
+}
+
+void Game::setCreatureOutfit(Creature &creature, std::optional<OutfitOverride> outfit) {
+    if (outfit) {
+        _outfits[creature.tag()] = *outfit;
+    } else {
+        _outfits.erase(creature.tag());
+    }
+    creature.setOutfitOverride(std::move(outfit));
+    saveOutfits(outfitsPath(), _outfits);
+}
+
+// Only the party wears outfits: the player and the members with them. A
+// creature met in the world keeps its own look.
+void Game::applyOutfits() {
+    auto apply = [this](const std::shared_ptr<Creature> &creature) {
+        if (!creature) {
+            return;
+        }
+        auto outfit = _outfits.find(creature->tag());
+        if (outfit != _outfits.end()) {
+            creature->setOutfitOverride(outfit->second);
+        }
+    };
+    apply(_party.player());
+    for (const auto &member : _party.members()) {
+        apply(member.creature);
+    }
 }
 
 void Game::unlockPlanetSongs(int songs) {
@@ -10273,7 +10350,33 @@ CameraType Game::getConversationCamera(int &cameraId) const {
 }
 
 void Game::updateImGui(float dt) {
-    ImGui::ShowDemoWindow(&_showImGui);
+    if (_modernPanel) {
+        _modernPanel->draw(*this, dt);
+    }
+    // The demo stays behind the console command that has always shown it.
+    if (_showImGui) {
+        ImGui::ShowDemoWindow(&_showImGui);
+    }
+}
+
+void Game::setModernPanelOpen(bool open) {
+    if (_modernPanel) {
+        _modernPanel->setOpen(open);
+    }
+}
+
+bool Game::isModernPanelOpen() const {
+    return _modernPanel && _modernPanel->isOpen();
+}
+
+void Game::openModernTab(int tab) {
+    if (_modernPanel) {
+        _modernPanel->openTab(tab);
+    }
+}
+
+void Game::refreshGuiLayout() {
+    _services.gui.guis.refreshLayout();
 }
 
 std::shared_ptr<Object> Game::getConsoleTargetObject() {
@@ -10436,6 +10539,24 @@ void Game::consolePlayAnim(const ConsoleArgs &args) {
     model->playAnimation(anim, nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
 }
 
+void Game::consoleLightsabers(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 2, "1|0 [item_tpl]");
+    auto creature = getConsoleTargetCreature();
+    // An item template is equipped in the right hand first; the hands rebuild on the next frame, so power it after a pause.
+    if (args.size() > 2 && args[2]) {
+        auto item = newItemFromBlueprint(std::string(*args[2]));
+        const bool equipped = creature->getEquippedItem(InventorySlots::rightWeapon)
+                                  ? creature->replaceEquipment(InventorySlots::rightWeapon, item, *creature)
+                                  : creature->equip(InventorySlots::rightWeapon, item);
+        if (!equipped) {
+            destroyRuntimeObjectGraph(item);
+            throw std::runtime_error("could not equip " + std::string(*args[2]));
+        }
+    }
+    creature->setLightsabersPowered(args.get<int>(1).value() != 0, false);
+}
+
+
 void Game::consoleKill(const ConsoleArgs &args) {
     auto object = getConsoleTargetObject();
     auto effect = newEffect<DamageEffect>(
@@ -10533,16 +10654,200 @@ void Game::consoleExplain(const ConsoleArgs &args) {
     }
 }
 
+// Load-order mods, from the command line. Every subcommand is what the Mods
+// tab does, so a script and the panel cannot disagree, and the answer goes to
+// the log as well as the console so a run can be checked afterwards.
+void Game::consoleMods(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 2,
+                      "list | enable <name> | disable <name> | up <name> | down <name> | explain <resref.ext> | reload | apply | save");
+    resource::IResourceDirector &director = _services.resource.director;
+    auto print = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line);
+    };
+    auto joined = [](const std::vector<std::string> &parts) {
+        std::string text;
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            if (i != 0) {
+                text += " > ";
+            }
+            text += parts[i];
+        }
+        return text;
+    };
+    const std::string subcommand(*args[1]);
+    if (subcommand == "list") {
+        const auto mods = director.mods();
+        print("mods: " + std::to_string(mods.size()) + " known from " + director.modsRoot().string() +
+              ", order " + director.modsFile().string());
+        for (const auto &mod : mods) {
+            print("  " + std::to_string(mod.priority) + " " + mod.name +
+                  (mod.enabled ? " enabled" : " disabled") + " (" + std::to_string(mod.files) + " files)");
+        }
+        for (const auto &collision : director.modCollisions()) {
+            print("  collision " + collision.file + ": " + joined(collision.mods) + " (first wins)");
+        }
+        return;
+    }
+    if (subcommand == "explain") {
+        consoleCheckUsage(args, 2, 2, "explain <resref.ext>");
+        const std::string name(*args[2]);
+        const auto dot = name.find_last_of('.');
+        const auto type = dot == std::string::npos
+                              ? ResType::Invalid
+                              : getResTypeByExt(boost::to_lower_copy(name.substr(dot + 1)), false);
+        if (type == ResType::Invalid) {
+            throw std::invalid_argument("usage: mods explain resref.ext, with an extension of a resource type");
+        }
+        const auto sources = _services.resource.resources.explain(ResourceId(name.substr(0, dot), type));
+        if (sources.empty()) {
+            print(name + ": no source holds it");
+            return;
+        }
+        print(name + ": read from the first of " + std::to_string(sources.size()));
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            print("  " + std::to_string(i + 1) + ". " + describe(sources[i]));
+        }
+        return;
+    }
+    if (subcommand == "reload") {
+        director.reloadMods();
+        print("mods: rescanned " + director.modsRoot().string() + " and remounted");
+        return;
+    }
+    if (subcommand == "apply") {
+        director.remountMods();
+        print("mods: remounted the load order; decoded textures and models need a restart");
+        return;
+    }
+    if (subcommand == "save") {
+        print(director.saveMods() ? "mods: saved " + director.modsFile().string()
+                                  : "mods: could not save " + director.modsFile().string());
+        return;
+    }
+
+    consoleCheckUsage(args, 2, 2, subcommand + " <name>");
+    const std::string name(*args[2]);
+    const auto knownMods = director.mods();
+    if (std::none_of(knownMods.begin(), knownMods.end(), [&name](const auto &mod) { return mod.name == name; })) {
+        print("mods: no such mod: " + name);
+        return;
+    }
+    bool saved = false;
+    if (subcommand == "enable") {
+        saved = director.setModEnabled(name, true);
+    } else if (subcommand == "disable") {
+        saved = director.setModEnabled(name, false);
+    } else if (subcommand == "up") {
+        saved = director.moveMod(name, +1);
+    } else if (subcommand == "down") {
+        saved = director.moveMod(name, -1);
+    } else {
+        throw std::invalid_argument("unknown mods subcommand: " + subcommand);
+    }
+    print("mods: " + subcommand + " " + name + (saved ? " (saved)" : " (could not save)") +
+          "; restart to reload decoded assets");
+}
+
+// The interface's shape on the screen, from the command line: the same
+// settings the Display tab edits, applied at once and logged so a scripted
+// capture can prove where they put the interface.
+void Game::consoleUi(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 2,
+                      "aspect <fit|stretch|fill> | anchor <center|left|right|top|bottom|corner> | hudsafe <0|1> | modernui <0|1> | scale <pct> | status");
+    graphics::GraphicsOptions &options = _options.graphics;
+    auto print = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line);
+    };
+    const std::string subcommand(boost::to_lower_copy(std::string(args[1].value())));
+    const std::string value = args[2] ? boost::to_lower_copy(std::string(*args[2])) : std::string();
+    if (subcommand == "status") {
+        print("ui: aspect=" + std::string(gui::guiAspectName(options.guiAspect)) +
+              " anchor=" + gui::guiAnchorName(options.guiAnchor) +
+              " hud=" + (options.guiHudAtEdges ? "edges" : "safe-area") +
+              " scale=" + std::to_string(options.guiScale) +
+              " modernui=" + (options.modernUi ? "1" : "0"));
+        return;
+    }
+    if (subcommand == "aspect") {
+        const auto aspect = gui::parseGuiAspect(value);
+        if (!aspect) {
+            throw std::invalid_argument("usage: ui aspect fit|stretch|fill");
+        }
+        options.guiAspect = *aspect;
+    } else if (subcommand == "anchor") {
+        const auto anchor = gui::parseGuiAnchor(value);
+        if (!anchor) {
+            throw std::invalid_argument("usage: ui anchor center|left|right|top|bottom|topleft|topright|bottomleft|bottomright");
+        }
+        options.guiAnchor = *anchor;
+    } else if (subcommand == "hudsafe") {
+        if (value != "0" && value != "1") {
+            throw std::invalid_argument("usage: ui hudsafe 0|1");
+        }
+        options.guiHudAtEdges = value == "0";
+    } else if (subcommand == "modernui") {
+        if (value != "0" && value != "1") {
+            throw std::invalid_argument("usage: ui modernui 0|1");
+        }
+        options.modernUi = value == "1";
+    } else if (subcommand == "scale") {
+        const auto percent = args.get<int>(2);
+        if (!percent || *percent < 25 || *percent > 400) {
+            throw std::invalid_argument("usage: ui scale <25..400>");
+        }
+        options.guiScale = static_cast<float>(*percent) / 100.0f;
+    } else {
+        throw std::invalid_argument("unknown ui subcommand: " + subcommand);
+    }
+    refreshGuiLayout();
+    print("ui: " + subcommand + " " + value);
+}
+
 // The free camera is the first-person camera flown off the player: WASD/QZ
 // move it, the mouse aims it. These commands exist so a viewpoint found by
 // hand can be replayed exactly from a commands file - camstatus prints the
 // line to paste - and the same commands drive other builds, which keeps
 // captures comparable between them.
 void Game::consoleCamera(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "free");
-    if (args[1].value() != "free") {
-        throw std::runtime_error("Unknown camera: " + std::string(args[1].value()));
+    consoleCheckUsage(args, 1, 2,
+                      "free | zoom <5..50> | zoomout <100..300> | smoothing <0..100> | turn <50..200> | reset");
+    const std::string subcommand(boost::to_lower_copy(std::string(args[1].value())));
+    CameraOptions &feel = _options.game.camera;
+    auto print = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line);
+    };
+    if (subcommand == "zoom" || subcommand == "zoomout" || subcommand == "smoothing" || subcommand == "turn") {
+        const auto value = args.get<int>(2);
+        if (!value) {
+            throw std::runtime_error("usage: camera " + subcommand + " <value>");
+        }
+        if (subcommand == "zoom") {
+            feel.zoomStep = clampZoomStepPercent(*value);
+        } else if (subcommand == "zoomout") {
+            feel.maxZoomOut = clampMaxZoomOutPercent(*value);
+        } else if (subcommand == "smoothing") {
+            feel.zoomSmoothing = clampZoomSmoothing(*value);
+        } else {
+            feel.turnSpeed = clampTurnSpeedPercent(*value);
+        }
+        saveCameraOptions();
+        print(str(boost::format("camera: zoom step %d, zoom out %d, smoothing %d, turn %d") %
+                  feel.zoomStep % feel.maxZoomOut % feel.zoomSmoothing % feel.turnSpeed));
+        return;
     }
+    if (subcommand == "reset") {
+        feel = CameraOptions {};
+        saveCameraOptions();
+        print("camera: feel reset");
+        return;
+    }
+    if (subcommand != "free") {
+        throw std::runtime_error("Unknown camera: " + subcommand);
+    }
+    consoleCheckUsage(args, 1, 1, "free");
     if (_screen != Screen::InGame) {
         throw std::runtime_error("The free camera needs the in-game screen");
     }
@@ -11908,6 +12213,164 @@ void Game::consoleShowImGui(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "1|0");
     bool show = args.get<int>(1).value();
     _showImGui = show;
+}
+
+void Game::consoleInputState(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 0, 0, "");
+    const std::string state = str(boost::format("input state: screen=%s panel=%s") % screenName(_screen) %
+                                 (isModernPanelOpen() ? "open" : "closed"));
+    _console.printLine(state);
+    info(state);
+}
+
+void Game::consoleModern(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 0, 3,
+                      "[1|0] | open <display|graphics|outfitter|mods|console|cheats|performance> | save | maxfps <n> | fov <deg> | mode <windowed|borderless|fullscreen> | resolution <w> <h>");
+    if (!_modernPanel) {
+        return;
+    }
+    if (args.size() <= 1) {
+        _modernPanel->toggle();
+        return;
+    }
+    const std::string command = boost::to_lower_copy(std::string(args[1].value()));
+    info("kotor-modern command: " + command);
+    if (command == "save") {
+        _modernPanel->save(*this);
+        return;
+    }
+    if (command == "open") {
+        static const std::map<std::string, int> tabs {
+            {"display", 0}, {"graphics", 1}, {"outfitter", 2}, {"mods", 3}, {"console", 4}, {"cheats", 5}, {"performance", 6}};
+        if (auto text = args[2]) {
+            auto tab = tabs.find(boost::to_lower_copy(std::string(*text)));
+            if (tab != tabs.end()) {
+                openModernTab(tab->second);
+                return;
+            }
+        }
+    }
+    if (command == "maxfps") {
+        if (auto fps = args.get<int>(2)) {
+            _options.graphics.maxFps = std::clamp(*fps, 0, 1000);
+            return;
+        }
+    } else if (command == "fov") {
+        if (auto fov = args.get<int>(2)) {
+            _options.graphics.fov = graphics::clampFov(*fov);
+            return;
+        }
+    } else if (command == "mode") {
+        if (auto text = args[2]) {
+            if (auto mode = graphics::parseWindowMode(std::string(*text))) {
+                ModernPanel::applyWindowMode(*this, *mode);
+                return;
+            }
+        }
+    } else if (command == "resolution") {
+        if (auto width = args.get<int>(2)) {
+            if (auto height = args.get<int>(3)) {
+                ModernPanel::applyResolution(*this, *width, *height);
+                return;
+            }
+        }
+    } else if (auto open = args.get<int>(1)) {
+        _modernPanel->setOpen(*open != 0);
+        return;
+    }
+    throw std::runtime_error(
+        "usage: modern [1|0] | open <display|graphics|mods|console|cheats|performance> | save | maxfps <n> | fov <deg> | mode <windowed|borderless|fullscreen> | resolution <w> <h>");
+}
+
+// One line the verifier can grep. A missing model is "?" so the defence
+// numbers still land in the log.
+void Game::consoleOutfit(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 2, "status | equip <resref> | wear <resref> | head <0|1> | armour <0|1> | clear");
+    auto leader = getConsoleLeader();
+    const std::string command = boost::to_lower_copy(std::string(args[1].value()));
+
+    auto fail = [](const std::string &message) {
+        info("outfit failed: " + message);
+        throw std::runtime_error(message);
+    };
+    auto arg = [&](const char *usage) {
+        if (args.size() < 3 || !args[2]) {
+            info(std::string("outfit failed: ") + usage);
+            throw std::runtime_error(usage);
+        }
+        return std::string(*args[2]);
+    };
+
+    if (command == "equip") {
+        const std::string resRef = arg("usage: outfit equip <resref>");
+        auto item = newItemFromBlueprint(resRef);
+        const bool replaced = leader->getEquippedItem(InventorySlots::body)
+                                  ? leader->replaceEquipment(InventorySlots::body, item, *leader)
+                                  : leader->equip(InventorySlots::body, item);
+        if (!replaced) {
+            destroyRuntimeObjectGraph(item);
+            fail("could not equip " + resRef);
+        }
+    } else if (command == "wear") {
+        const std::string resRef = arg("usage: outfit wear <resref>");
+        auto item = newItemFromBlueprint(resRef);
+        if (!item->isBodyModel()) {
+            destroyRuntimeObjectGraph(item);
+            fail(resRef + " is not a body item");
+        }
+        OutfitOverride outfit = leader->outfit().value_or(OutfitOverride {});
+        outfit.bodyTag = item->tag().empty() ? resRef : item->tag();
+        outfit.bodyVariation = std::max(item->bodyVariation(), 1) - 1;
+        outfit.textureVariation = item->textureVariation();
+        info("outfit lookAc=" + std::to_string(item->bodyArmorClass()));
+        destroyRuntimeObjectGraph(item);
+        setCreatureOutfit(*leader, outfit);
+    } else if (command == "head" || command == "armour") {
+        const int flag = args.get<int>(2).value_or(-1);
+        if (flag != 0 && flag != 1) {
+            fail(std::string("usage: outfit ") + command + " <0|1>");
+        }
+        OutfitOverride outfit = leader->outfit().value_or(OutfitOverride {});
+        if (command == "head") {
+            outfit.headHidden = flag == 1;
+        } else {
+            outfit.equipmentHidden = flag == 1;
+        }
+        const bool worn = !outfit.bodyTag.empty() || outfit.headHidden || outfit.equipmentHidden;
+        setCreatureOutfit(*leader, worn ? std::optional<OutfitOverride>(outfit) : std::nullopt);
+    } else if (command == "clear") {
+        setCreatureOutfit(*leader, std::nullopt);
+    } else if (command != "status") {
+        fail("usage: outfit status | equip <resref> | wear <resref> | head <0|1> | armour <0|1> | clear");
+    }
+
+    auto textOrDash = [](std::string value) {
+        return value.empty() ? std::string("-") : value;
+    };
+    auto model = [&](auto &&read) {
+        try {
+            return textOrDash(read());
+        } catch (const std::exception &) {
+            return std::string("?");
+        }
+    };
+    const auto equipped = leader->getEquippedItem(InventorySlots::body);
+    const auto worn = leader->outfit();
+    const std::string line = str(boost::format(
+                                     "outfit step=%s tag=%s defense=%d equipped=%s equippedAc=%d body=%s head=%s mask=%s headHidden=%d equipmentHidden=%d bodyTag=%s") %
+                                 command %
+                                 textOrDash(leader->tag()) %
+                                 leader->getDefense() %
+                                 (equipped ? textOrDash(equipped->tag()) : std::string("-")) %
+                                 (equipped ? equipped->bodyArmorClass() : 0) %
+                                 model([&] { return leader->shownBodyModel(); }) %
+                                 model([&] { return leader->shownHeadModel(); }) %
+                                 model([&] { return leader->shownMaskModel(); }) %
+                                 (worn && worn->headHidden ? 1 : 0) %
+                                 (worn && worn->equipmentHidden ? 1 : 0) %
+                                 (worn ? textOrDash(worn->bodyTag) : std::string("-")));
+    info(line);
+    _console.printLine(line);
 }
 
 void Game::consoleShowPath(const ConsoleArgs &args) {

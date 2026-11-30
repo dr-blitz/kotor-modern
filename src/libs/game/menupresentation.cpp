@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <atomic>
 #include <fstream>
 #include <iterator>
@@ -20,6 +21,7 @@
 #include <variant>
 #include <vector>
 
+#include "reone/game/object/camera/feel.h"
 #include "reone/system/logger.h"
 #include "reone/system/logutil.h"
 
@@ -48,13 +50,40 @@ const std::string kShadowsKey {"shadows"};
 const std::string kSoftShadowsKey {"softshadows"};
 const std::string kGrassKey {"grass"};
 const std::string kFXAAKey {"fxaa"};
+const std::string kPbrKey {"pbr"};
+const std::string kBloomKey {"bloom"};
+const std::string kBloomThresholdKey {"bloom_threshold"};
+const std::string kBloomIntensityKey {"bloom_intensity"};
+const std::string kSsaoKey {"ssao"};
+const std::string kSsrKey {"ssr"};
+const std::string kSharpenKey {"sharpen"};
+const std::string kDlaaKey {"dlaa"};
+const std::string kLightingKey {"lighting"};
+const std::string kExposureKey {"exposure"};
+const std::string kBakedLightStrengthKey {"bakedlightstrength"};
+const std::string kMaterialDetailKey {"materialdetail"};
+const std::string kSsgiKey {"ssgi"};
+const std::string kContactShadowsKey {"contactshadows"};
+const std::string kShadowSoftnessKey {"shadowsoftness"};
+const std::string kSaberLightKey {"saberlight"};
+const std::string kParallaxKey {"parallax"};
+const std::string kSubsurfaceKey {"subsurface"};
+const std::string kShadowResKey {"shadowres"};
 const std::string kVSyncKey {"vsync"};
+const std::string kWatermarkKey {"watermark"};
+const std::string kMaxFPSKey {"maxfps"};
+const std::string kFovKey {"fov"};
+const std::string kWindowModeKey {"windowmode"};
 const std::string kWidthKey {"width"};
 const std::string kHeightKey {"height"};
 const std::string kRefreshRateKey {"refresh"};
 const std::string kTextureQualityKey {"texquality"};
 const std::string kAnisotropicFilteringKey {"anisofilter"};
 const std::string kGUIScaleKey {"guiscale"};
+const std::string kGUIAspectKey {"guiaspect"};
+const std::string kGUIAnchorKey {"guianchor"};
+const std::string kGUISafeHudKey {"hudsafe"};
+const std::string kModernUiKey {"modernui"};
 
 // Top-level keys of the main menu's presentation.
 const std::string kMenuSelectorKey {"k2-menu-selector"};
@@ -86,6 +115,10 @@ const std::string kMouseLookKey {"Mouse Look"};
 const std::string kCombatMovementKey {"Combat Movement"};
 const std::string kAutoLevelUpNPCsKey {"Auto Level Up NPCs"};
 const std::string kMouseSensitivityKey {"Mouse Sensitivity"};
+const std::string kCameraZoomStepKey {"Camera Zoom Step"};
+const std::string kCameraMaxZoomOutKey {"Camera Zoom Out"};
+const std::string kCameraSmoothingKey {"Camera Smoothing"};
+const std::string kCameraTurnSpeedKey {"Camera Turn Speed"};
 
 // The Autopause Options keys.
 const std::array<std::pair<std::string_view, bool AutoPauseOptions::*>, 6> kAutoPauseKeys {{
@@ -556,7 +589,34 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kSoftShadowsKey, options.softShadows ? 1 : 0},
                                      {kGrassKey, options.grass ? 1 : 0},
                                      {kFXAAKey, options.fxaa ? 1 : 0},
+                                     {kSharpenKey, options.sharpen ? 1 : 0},
+                                     {kDlaaKey, options.dlaa ? 1 : 0},
+                                     {kPbrKey, options.pbr ? 1 : 0},
+                                     {kBloomKey, options.bloom ? 1 : 0},
+                                     {kBloomThresholdKey, graphics::clampBloomThreshold(options.bloomThreshold)},
+                                     {kBloomIntensityKey, graphics::clampBloomIntensity(options.bloomIntensity)},
+                                     {kSsaoKey, options.ssao ? 1 : 0},
+                                     {kSsrKey, options.ssr ? 1 : 0},
+                                     {kLightingKey, options.lighting},
+                                     {kExposureKey, options.exposure},
+                                     {kBakedLightStrengthKey, options.bakedLightStrength},
+                                     {kMaterialDetailKey, options.materialDetail},
+                                     {kSsgiKey, options.ssgi},
+                                     {kContactShadowsKey, options.contactShadows ? 1 : 0},
+                                     {kShadowSoftnessKey, options.shadowSoftness},
+                                     {kSaberLightKey, options.saberLight},
+                                     {kParallaxKey, options.parallax},
+                                     {kSubsurfaceKey, options.subsurface},
+                                     {kShadowResKey, std::clamp(static_cast<int>(std::log2(std::max(options.shadowResolution, 2))) - 10, -1, 8)},
                                      {kVSyncKey, options.vsync ? 1 : 0},
+                                     {kWatermarkKey, options.watermark ? 1 : 0},
+                                     {kMaxFPSKey, std::clamp(options.maxFps, 0, 1000)},
+                                     {kFovKey, graphics::clampFov(options.fov)},
+                                     {kWindowModeKey, static_cast<int>(options.windowMode)},
+                                     {kGUIAspectKey, static_cast<int>(options.guiAspect)},
+                                     {kGUIAnchorKey, static_cast<int>(options.guiAnchor)},
+                                     {kGUISafeHudKey, options.guiHudAtEdges ? 0 : 1},
+                                     {kModernUiKey, options.modernUi ? 1 : 0},
                                  });
     configuration.write(path);
 }
@@ -600,6 +660,31 @@ void MouseOptions::save(const std::filesystem::path &path) const {
     configuration.set(kGameOptionsSection, {
                                                {kMouseLookKey, mouseLook ? 1 : 0},
                                                {kMouseSensitivityKey, sensitivity},
+                                           });
+    configuration.write(path);
+}
+
+CameraOptions CameraOptions::load(const std::filesystem::path &path) {
+    const auto configuration = ConfigurationFile::read(path);
+    CameraOptions result;
+    result.zoomStep = clampZoomStepPercent(
+        configuration.number(kGameOptionsSection, kCameraZoomStepKey).value_or(result.zoomStep));
+    result.maxZoomOut = clampMaxZoomOutPercent(
+        configuration.number(kGameOptionsSection, kCameraMaxZoomOutKey).value_or(result.maxZoomOut));
+    result.zoomSmoothing = clampZoomSmoothing(
+        configuration.number(kGameOptionsSection, kCameraSmoothingKey).value_or(result.zoomSmoothing));
+    result.turnSpeed = clampTurnSpeedPercent(
+        configuration.number(kGameOptionsSection, kCameraTurnSpeedKey).value_or(result.turnSpeed));
+    return result;
+}
+
+void CameraOptions::save(const std::filesystem::path &path) const {
+    auto configuration = ConfigurationFile::read(path);
+    configuration.set(kGameOptionsSection, {
+                                               {kCameraZoomStepKey, clampZoomStepPercent(zoomStep)},
+                                               {kCameraMaxZoomOutKey, clampMaxZoomOutPercent(maxZoomOut)},
+                                               {kCameraSmoothingKey, clampZoomSmoothing(zoomSmoothing)},
+                                               {kCameraTurnSpeedKey, clampTurnSpeedPercent(turnSpeed)},
                                            });
     configuration.write(path);
 }

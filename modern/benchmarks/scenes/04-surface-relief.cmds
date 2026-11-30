@@ -1,0 +1,27 @@
+# title: Surface relief at a grazing angle (Dantooine courtyard)
+# shows: Parallax and detail normals on the paving and the wall panels seen from low, oblique cameras.
+# look: Pebbles and joints lift out of the surface and shift against each other as the angle grows; flat in classic.
+# compare: showcase-noparallax, showcase-nogi
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp danm13
+pause 900
+skipmovie
+pause 600
+camera free
+campos 172 66 12.9
+camlook 178 72 12.2
+pause 40
+capture shots/a-paving.tga 1
+campos 170 76 12.7
+camlook 176 70 12.25
+pause 40
+capture shots/b-floor-wide.tga 1
+campos 176 60 13.5
+camlook 176 52 13.2
+pause 40
+capture shots/c-wall.tga 1
+quit

@@ -48,6 +48,11 @@ public:
     void init();
     void deinit();
 
+    /** Puts the window in the mode, size and display mode the options name. */
+    void applyMode();
+    /** Sets the size of the window, or of the display mode fullscreen takes, and applies it. */
+    void setResolution(int width, int height);
+
     bool isAssociatedWith(const SDL_Event &event) const;
     bool handle(const SDL_Event &event);
 

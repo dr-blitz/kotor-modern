@@ -15,6 +15,8 @@ layout(std140) uniform Globals {
     mat4 uProjectionInv;
     mat4 uView;
     mat4 uViewInv;
+    mat4 uPrevCameraViewProjection;
+    mat4 uCameraViewProjection;
     vec4 uCameraPosition;
     vec4 uWorldAmbientColor;
     Light uLights[MAX_LIGHTS];
@@ -31,4 +33,5 @@ layout(std140) uniform Globals {
     float uFogFar;
     int uForceSight;
     int uShadowSoft;
+    float uShadowSoftness;
 };

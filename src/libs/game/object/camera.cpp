@@ -118,7 +118,11 @@ bool Camera::isMouseLookMode() const {
 void Camera::update(float dt) {
     updateViewAngle(dt);
     auto &options = _game.options().graphics;
-    if (_projectionWidth != options.width || _projectionHeight != options.height) {
+    // The projection follows the render size and the field of view option, so
+    // a resolution or FOV change applies on the next frame rather than on the
+    // next style or camera change.
+    if (_projectionWidth != options.width || _projectionHeight != options.height ||
+        _projectionFov != options.fov) {
         rebuildProjection();
     }
 }
@@ -204,6 +208,7 @@ void Camera::rebuildProjection() {
     cameraSceneNode()->setPerspectiveProjection(fovy, aspect, graphics::kDefaultClipPlaneNear, graphics::kDefaultClipPlaneFar);
     _projectionWidth = options.width;
     _projectionHeight = options.height;
+    _projectionFov = options.fov;
 }
 
 } // namespace game

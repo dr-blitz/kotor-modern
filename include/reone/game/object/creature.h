@@ -36,6 +36,7 @@
 #include "reone/resource/strings.h"
 #include "reone/resource/types.h"
 #include "reone/scene/animeventlistener.h"
+#include "reone/scene/dynamiclight.h"
 #include "reone/scene/node/model.h"
 #include "reone/script/types.h"
 #include "reone/system/timer.h"
@@ -45,6 +46,7 @@
 #include "../forcerules.h"
 #include "../menupresentation.h"
 #include "../object.h"
+#include "../outfit.h"
 #include "../pathfinder.h"
 #include "../portrait.h"
 #include "../runtimeref.h"
@@ -577,6 +579,24 @@ public:
     std::pair<int, int> bodyLookOf(const Item &body) const;
     /** Shows the texture variation \p other shows, as a preview of it does. */
     void takeShownTextureVariation(const Creature &other) { _shownTextureVariation = other._shownTextureVariation; }
+
+    /** The look worn over the equipment; none when the equipment's own look shows. */
+    const std::optional<OutfitOverride> &outfit() const { return _outfit; }
+    /**
+     * Wears an outfit, or none, and shows it at once. The equipment, and with
+     * it every statistic, stays as it is: only the body model, its texture and
+     * the head drawn change.
+     */
+    void setOutfitOverride(std::optional<OutfitOverride> outfit);
+    /**
+     * The body variation and texture variation the outfit gives the body, if
+     * one does. A disguise keeps its own look, so it outranks an outfit.
+     */
+    std::optional<std::pair<int, int>> outfitLook() const;
+    /** The models drawn for the body, the head and a helmet. Empty when hidden. */
+    std::string shownBodyModel() const { return getBodyModelName(); }
+    std::string shownHeadModel() const { return getHeadModelName(); }
+    std::string shownMaskModel() const { return getMaskModelName(); }
 
     void deserialize(
         const resource::Gff &gff,
@@ -2820,6 +2840,8 @@ private:
      */
     int _shownTextureVariation {kFirstTextureVariation};
     std::optional<CreaturePresentation> _presentation;
+    /** The look worn over the equipment, if any; kept out of the save. */
+    std::optional<OutfitOverride> _outfit;
     uint8_t _textureVar {0};
     bool _partyInteract {false};
     int _walkRate {0};
@@ -3194,6 +3216,8 @@ private:
     bool _lightsaberIdlePowerDownPending {false};
     Timer _lightsaberIdlePowerDownTimer;
     PoweredHands _poweredHands;
+    /** The glow of a lit lightsaber in the right and the left hand; made once, hung on each rebuilt weapon. */
+    std::array<std::unique_ptr<scene::DynamicLight>, 2> _saberLights;
     /**
      * In KotOR a script can hold the hand items as it set them: nothing else
      * powers them on or off until a script lets go.
@@ -3280,6 +3304,7 @@ private:
     /** Forgets an incoming attacker that is gone or dead, and the round's attackers. */
     void releaseRoundAttackers();
     void updateLightsaberSoundPositions();
+    void attachSaberLight(int hand, scene::ModelSceneNode &weapon, const graphics::Model &weaponModel);
     void updateRollingFootstep();
     /** The footstep group of the controlled creature, or of a creature of the creature's size. */
     int footstepSoundGroup() const;

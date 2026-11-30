@@ -36,6 +36,12 @@ struct ShaderProgramId {
     static constexpr char pbrOpaqueModel[] = "pbr_opaque_model";
     static constexpr char pbrSSAO[] = "pbr_ssao";
     static constexpr char pbrSSR[] = "pbr_ssr";
+    static constexpr char pbrSSGI[] = "pbr_ssgi";
+    static constexpr char pbrSSGIBlur[] = "pbr_ssgi_blur";
+    static constexpr char pbrVelocity[] = "pbr_velocity";
+    static constexpr char pbrVelocityDebug[] = "pbr_velocity_debug";
+    static constexpr char pbrDlaaPrep[] = "pbr_dlaa_prep";
+    static constexpr char pbrTonemap[] = "pbr_tonemap";
     static constexpr char pbrWalkmesh[] = "pbr_walkmesh";
     static constexpr char dirLightShadows[] = "dir_light_shadows";
     static constexpr char mvpColor[] = "mvp_color";
@@ -52,6 +58,9 @@ struct ShaderProgramId {
     static constexpr char pointLightShadows[] = "point_light_shadows";
     static constexpr char postBoxBlur4[] = "post_box_blur4";
     static constexpr char postFXAA[] = "post_fxaa";
+    static constexpr char postBloomExtract[] = "post_bloom_extract";
+    static constexpr char postBloomCombine[] = "post_bloom_combine";
+    static constexpr char postSharpenAdaptive[] = "post_sharpen_adaptive";
     static constexpr char postGaussianBlur13[] = "post_gaussian_blur13";
     static constexpr char postGaussianBlur9[] = "post_gaussian_blur9";
     static constexpr char postMedianFilter3[] = "post_median_filter3";

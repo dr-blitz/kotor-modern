@@ -21,6 +21,7 @@
 #include "reone/game/di/module.h"
 #include "reone/game/game.h"
 #include "reone/graphics/di/module.h"
+#include "reone/graphics/framelimiter.h"
 #include "reone/graphics/window.h"
 #include "reone/gui/di/module.h"
 #include "reone/input/event.h"
@@ -31,6 +32,7 @@
 #include "reone/system/di/module.h"
 
 #include "console.h"
+#include "frametrace.h"
 #include "options.h"
 #include "profiler.h"
 
@@ -89,6 +91,8 @@ private:
     std::unique_ptr<game::Game> _game;
     std::unique_ptr<Profiler> _profiler;
     std::unique_ptr<Console> _console;
+    graphics::FrameLimiter _frameLimiter;
+    std::unique_ptr<FrameTrace> _frameTrace;
 
     std::queue<input::Event> _events;
 
@@ -102,8 +106,13 @@ private:
     bool _relativeMouseMode {false};
     /** The mouse buttons pressed over a black bar, by bit, whose releases are not passed on. */
     uint32_t _barPresses {0};
+    /** The window pixels and render size the screen viewport was last set from. */
+    glm::ivec2 _screenPixelSize {0};
+    glm::ivec2 _screenRenderSize {0};
 
     void processEvents(bool &quit);
+    /** Recomputes the screen viewport when the window's pixels or the render size have moved. */
+    void updateScreenSize();
     void initAutomationCommands();
     void processScriptedCommands(bool &quit);
     void captureIfRequested(bool &quit);

@@ -1,0 +1,6 @@
+logs/
+
+run/
+reports/*.png
+dist/
+

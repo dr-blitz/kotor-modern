@@ -1,0 +1,28 @@
+# title: Skin in low evening light (Dantooine)
+# shows: Close-ups of a face against the low sun: subsurface scattering lets the light wrap round the cheek and warms the shaded side of the skin.
+# look: The edge of the face and the line between light and shade on cheek and neck: soft and warm with subsurface, hard and grey without.
+# compare: showcase-nosss, showcase-nogi, showcase-noparallax
+pause 30
+skipmovie
+warp danm14aa
+pause 600
+skipmovie
+spawncreature p_bastilla 9001
+pause 30
+selectobjectbyid 9001
+setposition 164 143.5 2.1
+pause 30
+camera free
+campos 164.55 143.50 3.5
+camlook 164 143.5 3.5
+pause 40
+capture shots/a-profile.tga 1
+campos 164.39 143.89 3.5
+camlook 164 143.5 3.5
+pause 40
+capture shots/b-three-quarter.tga 1
+campos 164.00 144.10 3.5
+camlook 164 143.5 3.5
+pause 40
+capture shots/c-front.tga 1
+quit

@@ -113,6 +113,12 @@ void Engine::init() {
     }
     _window = std::make_unique<Window>(_options.graphics);
     _window->init();
+    info(std::string("Window mode ") + windowModeName(_options.graphics.windowMode) + ", render size " +
+         std::to_string(_options.graphics.width) + "x" + std::to_string(_options.graphics.height) + " at window scale " +
+         std::to_string(_options.graphics.winScale) + "%");
+    if (!_options.frameTracePath.empty()) {
+        _frameTrace = std::make_unique<FrameTrace>(_options.frameTracePath);
+    }
 
     imguiInit();
     imguiInitWindow(*_window);
@@ -135,7 +141,9 @@ void Engine::init() {
         _options.graphics,
         _options.audio,
         *_graphicsModule,
-        *_audioModule);
+        *_audioModule,
+        _options.game.modsRoot,
+        _options.game.modsFile);
     _sceneModule = std::make_unique<SceneModule>(
         _options.graphics,
         *_resourceModule,
@@ -206,6 +214,7 @@ void Engine::init() {
         *_services,
         *_console,
         _pointer);
+    _game->setWindow(*_window);
     _game->init();
 }
 
@@ -247,6 +256,9 @@ int Engine::run() {
         if (quit) {
             break;
         }
+        // A mode or resolution changed from a panel or a console command moves
+        // the screen without a window event to say so.
+        updateScreenSize();
         // Sounds wait while the window has lost focus.
         const bool unfocused = !_options.graphics.headless && !_window->isInFocus();
         if (!_options.graphics.headless) {
@@ -325,13 +337,21 @@ int Engine::run() {
             _console->render();
             imguiRender();
             captureIfRequested(quit);
+            if (!_options.graphics.headless) {
+                _frameLimiter.setMaxFps(_options.graphics.maxFps);
+                _frameLimiter.wait();
+            }
             _window->swap();
+            if (_frameTrace) {
+                _frameTrace->record();
+            }
         });
         _profiler->measure(kMainThreadName, kProfilerRenderAudioTimeIndex, [this]() {
             _services->audio.mixer.render();
         });
     }
 
+    _frameTrace.reset();
     imguiShutdown();
     return 0;
 }
@@ -356,6 +376,22 @@ void Engine::initAutomationCommands() {
         _scriptQuitRequested = true;
     });
 
+    // A key pressed into the engine's own queue, as the system would deliver
+    // it, so a scripted run can prove what a key does: ImGui sees it and so
+    // does the game. key <code> [up], with the code an SDL keycode.
+    _console->registerCommand("key", "press a key by SDL keycode: key <code> [up]", [this](const auto &args) {
+        auto code = args.template get<int>(1);
+        if (!code || *code <= 0) {
+            throw std::invalid_argument("usage: key <code> [up], where code is an SDL keycode");
+        }
+        const bool up = args[2] && *args[2] == "up";
+        SDL_Event ev {};
+        ev.type = up ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
+        ev.key.windowID = SDL_GetWindowID(_window->sdlWindow());
+        ev.key.key = static_cast<SDL_Keycode>(*code);
+        ev.key.down = !up;
+        SDL_PushEvent(&ev);
+    });
     if (_options.commandsFile.empty()) {
         return;
     }
@@ -365,7 +401,8 @@ void Engine::initAutomationCommands() {
     }
     for (std::string line; std::getline(file, line);) {
         std::string_view command = string_strip(line);
-        if (!command.empty()) {
+        // A line starting with # is a comment, so scene scripts can describe themselves.
+        if (!command.empty() && command.front() != '#') {
             _scriptedCommands.emplace_back(command);
         }
     }
@@ -433,6 +470,25 @@ std::filesystem::path Engine::numberedCapturePath(const CaptureRequest &request)
            (request.path.stem().string() + suffix.str() + request.path.extension().string());
 }
 
+// The screen fills the window's pixels at the shape of the render size. A
+// resolution change moves the shape without the pixels changing, and a mode or
+// DPI change moves the pixels without the shape changing, so either recomputes
+// it: a viewport left from the other size would clip or misplace the frame.
+void Engine::updateScreenSize() {
+    const glm::ivec2 pixelSize = _window->pixelSize();
+    const glm::ivec2 renderSize {_options.graphics.width, _options.graphics.height};
+    if (pixelSize == _screenPixelSize && renderSize == _screenRenderSize) {
+        return;
+    }
+    _services->graphics.context.setScreenPixelSize(pixelSize);
+    _screenPixelSize = pixelSize;
+    _screenRenderSize = renderSize;
+    // An interface is laid out for a screen, so a new size lays it out again.
+    if (_game) {
+        _game->refreshGuiLayout();
+    }
+}
+
 void Engine::processEvents(bool &quit) {
     std::queue<input::Event> unhandled;
     SDL_Event sdlEvent;
@@ -471,7 +527,7 @@ void Engine::processEvents(bool &quit) {
         // Moving to a display of another density, or in or out of
         // fullscreen, changes the window's pixels.
         if (sdlEvent.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
-            _services->graphics.context.setScreenPixelSize({sdlEvent.window.data1, sdlEvent.window.data2});
+            updateScreenSize();
         }
         if (_window->handle(sdlEvent)) {
             if (_window->isCloseRequested()) {

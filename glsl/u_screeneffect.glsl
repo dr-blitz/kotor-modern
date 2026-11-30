@@ -4,6 +4,9 @@ layout(std140) uniform ScreenEffect {
     mat4 uProjection;
     mat4 uProjectionInv;
     mat4 uScreenProjection;
+    mat4 uViewProjection;
+    mat4 uViewProjectionInv;
+    mat4 uPrevViewProjection;
     vec4 uSSAOSamples[NUM_SSAO_SAMPLES];
     vec2 uScreenResolution;
     vec2 uScreenResolutionRcp;
@@ -23,4 +26,6 @@ layout(std140) uniform ScreenEffect {
     float uVideoSaturation;
     float uVideoSaturationEnabled;
     float uVideoScanNoiseEnabled;
+    float uVelocityDebugGain;
+    float uExposure;
 };

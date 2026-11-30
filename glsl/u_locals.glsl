@@ -16,10 +16,13 @@ const int FEATURE_STATIC = 1 << 14;
 const int FEATURE_SHELL = 1 << 15;
 const int FEATURE_FORCEGLOW = 1 << 16;
 const int FEATURE_MAINTEXARRAY = 1 << 17;
+const int FEATURE_SKINTONE = 1 << 18;
+const int FEATURE_RELIEF = 1 << 19;
 
 layout(std140) uniform Locals {
     mat4 uModel;
     mat4 uModelInv;
+    mat4 uPrevModel;
     mat3 uUV;
     vec4 uColor;
     vec4 uAmbientColor;

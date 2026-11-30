@@ -28,6 +28,7 @@
 #include "reone/resource/parser/gff/gui.h"
 
 #include "control.h"
+#include "layout.h"
 
 namespace reone {
 
@@ -375,11 +376,14 @@ public:
         case ScalingMode::ScaledTopCenter:
         case ScalingMode::PositionRelativeToCenter:
         case ScalingMode::ScaledRelativeToCenter:
-            return scaledFactor();
+            return _layout.scaleX;
         default:
             return 1.0f;
         }
     }
+
+    /** The interface's box on the screen, as the aspect policy and anchor place it. */
+    const GuiLayout &layout() const { return _layout; }
 
     void setEventListener(IGUIEventListener &listener) override {
         _eventListener = &listener;
@@ -496,6 +500,10 @@ private:
     bool _smallFonts {false};
     glm::ivec2 _rootOffset {0};
     glm::ivec2 _controlOffset {0};
+    /** The interface's box, recomputed by applyLayout from the live options. */
+    GuiLayout _layout;
+    /** The layout last logged, so the line is written on change only. */
+    std::string _loggedLayout;
     std::shared_ptr<graphics::Texture> _background;
     std::unordered_map<std::string, ScalingMode> _scalingByControlTag;
     /** Where the pointer last moved to, in screen coordinates. */
@@ -572,7 +580,8 @@ private:
     ScalingMode controlScaling(const Control &control) const;
     glm::ivec2 renderOffset(const Control &control) const;
     glm::ivec2 controlCoordinates(const Control &control, int screenX, int screenY) const;
-    float scaledFactor() const;
+    /** Writes the effective layout to the log when it changes. */
+    void logLayout();
     void updateSelection(int screenX, int screenY);
     /**
      * The pointer is on \p control, or on none, when the hilight follows the

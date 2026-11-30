@@ -1,0 +1,23 @@
+# title: Coloured bounce light (Taris cantina)
+# shows: Screen-space bounce light carries colour from lit and emissive surfaces (ceiling lamp, neon signs, glow strips) onto their surroundings.
+# look: Warm and cool tints on ceilings and furniture near the light strips; contact darkening under chairs and tables.
+# compare: showcase-nogi, showcase-nocontact, showcase-noshadowsoft
+pause 30
+skipmovie
+warp tar_m02ae
+pause 600
+skipmovie
+camera free
+campos 127 110 2.0
+camlook 135 110 1.6
+pause 40
+capture shots/a-hall.tga 1
+campos 120.2 110 2.0
+camlook 116 113 2.2
+pause 40
+capture shots/b-neon-bar.tga 1
+campos 116 108 1.5
+camlook 124 111 1.9
+pause 40
+capture shots/c-tables.tga 1
+quit

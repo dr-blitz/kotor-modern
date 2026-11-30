@@ -1,0 +1,29 @@
+# x64 Windows build and quick tests. Uses the Visual Studio, CMake, Ninja and vcpkg that the runner provides.
+name: modern-windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/modern-windows.yml'
+      - 'modern/**'
+      - 'src/**'
+      - 'include/**'
+      - 'test/**'
+      - 'CMakeLists.txt'
+
+jobs:
+  modern-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build and run modern_tests
+        shell: pwsh
+        env:
+          VCPKG_ROOT: C:/vcpkg
+        run: ./modern/build-x64.ps1 -Tests

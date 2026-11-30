@@ -17,11 +17,56 @@
 
 #pragma once
 
+#include <algorithm>
+
+#include "reone/graphics/options.h"
 #include "../pipeline.h"
 
 namespace reone {
 
+namespace graphics {
+
+class Dlaa;
+
+}
+
 namespace scene {
+
+namespace detail {
+
+enum class PBRPostProcessingTarget {
+    output,
+    ping,
+    pong
+};
+
+class PBRPostProcessingRoute {
+public:
+    explicit PBRPostProcessingRoute(bool bloom) :
+        _workingTarget(bloom ? PBRPostProcessingTarget::ping : PBRPostProcessingTarget::output) {
+    }
+
+    PBRPostProcessingTarget workingTarget() const { return _workingTarget; }
+
+    PBRPostProcessingTarget nextTarget() const {
+        return _workingTarget == PBRPostProcessingTarget::ping
+                   ? PBRPostProcessingTarget::pong
+                   : PBRPostProcessingTarget::ping;
+    }
+
+    void completeEffectPass() { _workingTarget = nextTarget(); }
+
+    bool needsFinalBlit() const { return _workingTarget != PBRPostProcessingTarget::output; }
+
+private:
+    PBRPostProcessingTarget _workingTarget;
+};
+
+inline glm::ivec2 halfResolutionSize(const glm::ivec2 &size) {
+    return glm::ivec2(std::max(1, (size.x + 1) / 2), std::max(1, (size.y + 1) / 2));
+}
+
+} // namespace detail
 
 class PBRRenderPipeline : public RenderPipelineBase {
 public:
@@ -50,6 +95,9 @@ public:
 
     graphics::Texture &render(const FrameEffects &effects) override;
 
+    graphics::Texture *velocity() override { return _targets.cbVelocity.get(); }
+    graphics::Texture *sceneDepth() override { return _targets.dbGBuffer.get(); }
+
 private:
     struct RenderTargets {
         std::shared_ptr<graphics::Texture> cbGBufDiffuse;
@@ -62,6 +110,10 @@ private:
         std::shared_ptr<graphics::Texture> cbTransparentGeometry2;
         std::shared_ptr<graphics::Texture> cbSSAO;
         std::shared_ptr<graphics::Texture> cbSSR;
+        std::shared_ptr<graphics::Texture> cbVelocity;
+        std::shared_ptr<graphics::Texture> cbGI;
+        std::shared_ptr<graphics::Texture> cbGIBlur;
+        std::shared_ptr<graphics::Texture> cbGIHistory;
         std::shared_ptr<graphics::Texture> cbPing;
         std::shared_ptr<graphics::Texture> cbPingHalf;
         std::shared_ptr<graphics::Texture> cbPong;
@@ -82,6 +134,10 @@ private:
         std::shared_ptr<graphics::Framebuffer> fbTransparentGeometry;
         std::shared_ptr<graphics::Framebuffer> fbSSAO;
         std::shared_ptr<graphics::Framebuffer> fbSSR;
+        std::shared_ptr<graphics::Framebuffer> fbVelocity;
+        std::shared_ptr<graphics::Framebuffer> fbGI;
+        std::shared_ptr<graphics::Framebuffer> fbGIBlur;
+        std::shared_ptr<graphics::Framebuffer> fbGIHistory;
         std::shared_ptr<graphics::Framebuffer> fbPing;
         std::shared_ptr<graphics::Framebuffer> fbPingHalf;
         std::shared_ptr<graphics::Framebuffer> fbPong;
@@ -93,16 +149,30 @@ private:
 
     RenderTargets _targets;
 
+    glm::mat4 _prevViewProjection {1.0f};
+    bool _hasPrevViewProjection {false};
+
+    /** The history copy holds the previous frame's lit opaque colour. */
+    bool _giHistoryValid {false};
+
     void initRenderTargets();
     void initSSAOSamples();
 
     void renderSSAO(float sampleRadius, float bias);
     void renderSSR(float bias, float pixelStride, float maxSteps);
+    void renderVelocity();
+    void renderSSGI();
+    bool giActive() const;
+    void applyDLAA(graphics::Dlaa &dlaa);
+    void drawVelocity(graphics::Framebuffer &dst, float debugGain);
+    void applyBloom(graphics::Texture &scene, graphics::Framebuffer &destination, float threshold, float intensity);
+    void applyAdaptiveSharpen(graphics::Texture &scene, graphics::Framebuffer &destination);
 
     // Render Passes
 
     void combineOpaqueGeometry(const glm::vec3 &clearColor);
     void blendTransparentGeometry();
+    void toneMap();
 
     void beginDirLightShadowsPass();
     void beginPointLightShadowsPass();

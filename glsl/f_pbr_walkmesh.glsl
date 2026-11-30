@@ -1,4 +1,5 @@
 #include "u_globals.glsl"
+#include "i_velocity.glsl"
 #include "u_walkmesh.glsl"
 
 in vec4 fragPosWorld;
@@ -9,8 +10,11 @@ layout(location = 0) out vec4 fragDiffuseColor;
 layout(location = 1) out vec4 fragEyeNormal;
 layout(location = 2) out vec4 fragLightmapColor;
 layout(location = 3) out vec4 fragSelfIllumColor;
+layout(location = 4) out vec2 fragVelocity;
 
 void main() {
+    // shortcut: no motion of its own, camera motion only
+    fragVelocity = cameraMotionVector(fragPosWorld);
     vec3 eyeNormal = transpose(mat3(uViewInv)) * normalize(fragNormalWorld);
     eyeNormal = 0.5 * eyeNormal + 0.5;
 

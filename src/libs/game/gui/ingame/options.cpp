@@ -63,6 +63,9 @@ static constexpr int kSoundDescriptionStrRefTSL = 48688;
 // What an option the game takes only as it starts adds to its description.
 static const std::string kNextStartNote {"Takes effect the next time the game starts."};
 
+// The in-game options point at the panel that holds the modern settings.
+static const std::string kModernSettingsHint {"\n\nModern settings (HDR lighting, bloom, shadows, parallax, skin scattering): press F1 or Insert in game."};
+
 void OptionsMenu::showCheckBoxes(IGUI &panel) {
     for (auto &child : panel.rootControl().children()) {
         showCheckBox(child.get());
@@ -137,9 +140,13 @@ void OptionsMenu::loadFrontPage() {
         buttons.push_back({_inGameControls.BTN_QUIT, kExitGameDescriptionStrRef});
     }
     for (const auto &[button, strRef] : buttons) {
-        button->setOnSelectionChanged([this, strRef = strRef](bool selected) {
+        // The in-game options are where a player looks for the modern
+        // settings, so the graphics entry names the panel that holds them.
+        const bool hint = _inGame && button == _controls.BTN_GRAPHICS;
+        button->setOnSelectionChanged([this, strRef = strRef, hint](bool selected) {
             if (selected) {
-                describe(*_controls.LB_DESC, strRef);
+                describe(*_controls.LB_DESC,
+                         _services.resource.strings.getText(strRef) + (hint ? kModernSettingsHint : std::string()));
             }
         });
     }

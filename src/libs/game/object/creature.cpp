@@ -664,6 +664,39 @@ static const std::string g_maskHookNode("gogglehook");
 static const std::string g_rightHandNode("rhand");
 static const std::string g_leftHandNode("lhand");
 
+// The glow of a lit lightsaber, in metres and in the light's own multiplier.
+static constexpr float kSaberLightRadius = 5.0f;
+static constexpr float kSaberLightMultiplier = 1.5f;
+
+// The colour of a blade: its meshes' texture is w_lsabre<colour>01.
+static glm::vec3 saberBladeColor(const graphics::ModelNode &node) {
+    static const std::vector<std::pair<std::string, glm::vec3>> colors {
+        {"blue", {0.2f, 0.4f, 1.0f}},
+        {"gold", {1.0f, 0.75f, 0.15f}},
+        {"gren", {0.15f, 1.0f, 0.25f}},
+        {"purp", {0.7f, 0.25f, 1.0f}},
+        {"red", {1.0f, 0.1f, 0.1f}},
+        {"turq", {0.15f, 0.9f, 0.9f}},
+        {"yelo", {1.0f, 1.0f, 0.25f}}};
+    if (node.isMesh() && node.mesh()) {
+        const auto &texture = node.mesh()->diffuseMap;
+        if (texture.rfind("w_lsabre", 0) == 0) {
+            for (const auto &[name, color] : colors) {
+                if (texture.find(name, 8) == 8) {
+                    return color;
+                }
+            }
+        }
+    }
+    for (const auto &child : node.children()) {
+        const auto color = saberBladeColor(*child);
+        if (color.x >= 0.0f) {
+            return color;
+        }
+    }
+    return glm::vec3(-1.0f);
+}
+
 static int getEquipabilitySlot(int slot) {
     switch (slot) {
     case InventorySlots::rightWeapon2:
@@ -5850,6 +5883,20 @@ std::pair<int, int> Creature::bodyLookOf(const Item &body) const {
     return {0, _shownTextureVariation};
 }
 
+void Creature::setOutfitOverride(std::optional<OutfitOverride> outfit) {
+    if (_outfit == outfit) {
+        return;
+    }
+    _outfit = std::move(outfit);
+    // The model is rebuilt in place, as an equipment change does, so the
+    // creature keeps its place in the scene graph.
+    updateEquipmentPresentation();
+}
+
+std::optional<std::pair<int, int>> Creature::outfitLook() const {
+    return outfitBodyLook(_outfit, _disguised, _shownTextureVariation);
+}
+
 void Creature::updateArmourAppearance(const std::shared_ptr<Item> &armour) {
     if (!_game.isTSL()) {
         return;
@@ -7228,12 +7275,37 @@ void Creature::updatePoweredHands(const Item &item, bool on) {
 }
 
 void Creature::updateLightsaberSoundPositions() {
+    const float saberLight = _game.options().graphics.saberLight;
+    int hand = 0;
     for (int slot : {InventorySlots::rightWeapon, InventorySlots::leftWeapon}) {
         auto item = getEquippedItem(slot);
         if (item) {
             item->updatePoweredSoundPosition(_position);
         }
+        auto &glow = _saberLights[hand++];
+        if (!glow) {
+            continue;
+        }
+        if (item && item->isPowered() && saberLight > 0.0f && isPresent()) {
+            glow->show(glow->light().color(), kSaberLightRadius, kSaberLightMultiplier * saberLight);
+        } else {
+            glow->hide();
+        }
     }
+}
+
+// Hangs the hand's glow on a freshly built lightsaber; the glow itself is made once.
+void Creature::attachSaberLight(int hand, scene::ModelSceneNode &weapon, const graphics::Model &weaponModel) {
+    auto &graph = _services.scene.graphs.get(_sceneName);
+    auto &glow = _saberLights[hand];
+    if (!glow || &glow->graph() != &graph) {
+        glow = std::make_unique<scene::DynamicLight>(graph);
+    }
+    // shortcut: one light at the middle of the weapon, so a double-bladed saber is lit as one; two lights if it looks wrong.
+    glow->model().setLocalTransform(glm::translate((weaponModel.aabb().min() + weaponModel.aabb().max()) * 0.5f));
+    const auto color = saberBladeColor(*weaponModel.rootNode());
+    glow->light().setColor(color.x >= 0.0f ? color : glm::vec3(0.6f, 0.7f, 1.0f));
+    glow->attachTo(weapon, weaponModel.rootNode()->name());
 }
 
 std::shared_ptr<Item> Creature::getEquippedOffhandWeapon() const {
@@ -11428,6 +11500,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             body.attach(g_rightHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
                 weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
+                attachSaberLight(0, *weaponSceneNode, *weaponModel);
             }
         }
     }
@@ -11442,6 +11515,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             body.attach(g_leftHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
                 weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
+                attachSaberLight(1, *weaponSceneNode, *weaponModel);
             }
         }
     }
@@ -11498,8 +11572,13 @@ std::string Creature::getBodyModelName() const {
         column = "model";
 
         std::shared_ptr<Item> bodyItem(getEquippedItem(InventorySlots::body));
+        // An outfit shows its own body, a menu preview its own, and otherwise
+        // the body item worn decides; with none, the first body model.
+        const auto look = outfitLook();
         if (_presentation) {
             column += bodyColumnLetter(_presentation->bodyVariation, _game.isTSL());
+        } else if (look) {
+            column += bodyColumnLetter(look->first, _game.isTSL());
         } else if (bodyItem) {
             column += bodyColumnLetter(bodyLookOf(*bodyItem).first, _game.isTSL());
         } else {
@@ -11528,8 +11607,11 @@ std::string Creature::getBodyTextureName() const {
     if (_modelType == Creature::ModelType::Character) {
         column = "tex";
 
+        const auto look = outfitLook();
         if (_presentation) {
             column += bodyColumnLetter(_presentation->bodyVariation, _game.isTSL());
+        } else if (look) {
+            column += bodyColumnLetter(look->first, _game.isTSL());
         } else if (bodyItem) {
             column += bodyColumnLetter(bodyLookOf(*bodyItem).first, _game.isTSL());
         } else {
@@ -11551,8 +11633,11 @@ std::string Creature::getBodyTextureName() const {
 
     if (_modelType == Creature::ModelType::Character) {
         bool texFound = false;
-        if (_presentation || bodyItem) {
-            auto variation = _presentation ? _presentation->textureVariation : bodyLookOf(*bodyItem).second;
+        const auto look = outfitLook();
+        if (_presentation || bodyItem || look) {
+            const int variation = _presentation ? _presentation->textureVariation
+                                  : look         ? look->second
+                                                 : bodyLookOf(*bodyItem).second;
             std::string tmp(str(boost::format("%s%02d") % texName % variation));
             std::shared_ptr<Texture> texture(_services.resource.textures.get(tmp, TextureUsage::MainTex));
             if (texture) {
@@ -11569,7 +11654,14 @@ std::string Creature::getBodyTextureName() const {
 }
 
 std::string Creature::getHeadModelName() const {
-    return _modelType == Creature::ModelType::Character ? _headModelName : std::string();
+    if (_modelType != Creature::ModelType::Character) {
+        return "";
+    }
+    // A hidden head is hidden with any helmet over it.
+    if (_outfit && _outfit->headHidden) {
+        return "";
+    }
+    return _headModelName;
 }
 
 int Creature::headRow(const TwoDA &appearances) const {
@@ -11725,6 +11817,10 @@ void Creature::updateAlignmentTextures() {
 }
 
 std::string Creature::getMaskModelName() const {
+    // A helmet is headgear, and hides with the head.
+    if (_outfit && _outfit->headHidden) {
+        return "";
+    }
     std::shared_ptr<Item> headItem(getEquippedItem(InventorySlots::head));
     if (!headItem) {
         return "";

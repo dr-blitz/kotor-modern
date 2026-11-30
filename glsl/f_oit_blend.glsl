@@ -1,3 +1,5 @@
+#include "i_gamma.glsl"
+
 uniform sampler2D sMainTex;
 uniform sampler2D sHilights;
 uniform sampler2D sOITAccum;
@@ -18,7 +20,12 @@ void main() {
     float revealage = oitAccumSample.a;
 
     float alpha = 1.0 - revealage;
-    vec3 color = alpha * (accumColor.rgb / max(0.0001, accumWeight)) + (1.0 - alpha) * (mainTexSample.rgb + hilightsSample.rgb);
+    vec3 transparentColor = accumColor.rgb / max(0.0001, accumWeight);
+#ifdef R_LIGHTING_MODERN
+    // The scene is linear HDR here, while transparent geometry is lit in gamma space.
+    transparentColor = gammaToLinear(max(transparentColor, vec3(0.0)));
+#endif
+    vec3 color = alpha * transparentColor + (1.0 - alpha) * (mainTexSample.rgb + hilightsSample.rgb);
 
     fragColor = vec4(color, alpha + mainTexSample.a);
 }

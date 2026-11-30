@@ -37,6 +37,7 @@
 #include "reone/system/stream/memoryinput.h"
 
 #include <array>
+#include <system_error>
 
 using namespace reone::graphics;
 using namespace reone::resource;
@@ -606,6 +607,148 @@ void ResourceDirector::loadK1GlobalResources() {
     }
 }
 
+/**
+ * Mount the load order.
+ *
+ * A mod is a folder below the mods root; every file below it becomes a loose
+ * source of its own, mounted under the whole folder. The folders are mounted
+ * lowest priority first, because within the loose bucket the later mount wins,
+ * so the highest priority answers a colliding resref.
+ *
+ * The game directory is never written: a mod is mounted where the user put it.
+ * Its owner is Mod, so the manager can retire and rebuild the whole order
+ * without touching the installation, a module or a save.
+ */
+void ResourceDirector::loadMods() {
+    loadModSettings(_modsFile, _mods);
+    scanMods();
+    mountMods();
+}
+
+std::vector<std::string> ResourceDirector::modFolders() const {
+    std::vector<std::string> names;
+    std::error_code error;
+    if (_modsRoot.empty() || !std::filesystem::is_directory(_modsRoot, error)) {
+        return names;
+    }
+    for (const auto &entry : std::filesystem::directory_iterator(_modsRoot, error)) {
+        std::error_code entryError;
+        if (!entry.is_directory(entryError)) {
+            continue;
+        }
+        names.push_back(entry.path().filename().string());
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+void ResourceDirector::scanMods() {
+    _modFiles.clear();
+    reconcileModSettings(_mods, modFolders());
+}
+
+const std::map<std::string, std::vector<std::string>> &ResourceDirector::modFiles() const {
+    for (const ModEntry &entry : _mods.mods) {
+        if (_modFiles.count(entry.name) == 0) {
+            _modFiles.emplace(entry.name, scanModFolder(_modsRoot / entry.name));
+        }
+    }
+    return _modFiles;
+}
+
+ModEntry *ResourceDirector::findMod(const std::string &name) {
+    for (ModEntry &entry : _mods.mods) {
+        if (entry.name == name) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+void ResourceDirector::mountMods() {
+    _resources.clearOwner(ResourceOwner::Mod);
+    const auto ordered = modsInMountOrder(_mods);
+    for (const ModEntry *entry : ordered) {
+        const auto path = _modsRoot / entry->name;
+        std::error_code error;
+        if (!std::filesystem::is_directory(path, error)) {
+            warn("Mod folder is gone: " + entry->name);
+            continue;
+        }
+        _resources.addFolder(path,
+                             ResourceOwner::Mod,
+                             bucketOf(ResourceSourceBucket::LooseDirectory));
+    }
+    if (!ordered.empty()) {
+        info("Mounted " + std::to_string(ordered.size()) + " mod(s); highest priority wins a collision");
+    }
+}
+
+std::vector<IResourceDirector::ModStatus> ResourceDirector::mods() const {
+    const auto &files = modFiles();
+    std::vector<ModStatus> statuses;
+    statuses.reserve(_mods.mods.size());
+    for (const ModEntry &entry : _mods.mods) {
+        const auto found = files.find(entry.name);
+        statuses.push_back(ModStatus {
+            entry.name,
+            entry.enabled,
+            entry.priority,
+            found == files.end() ? 0 : found->second.size()});
+    }
+    return statuses;
+}
+
+std::vector<ModCollision> ResourceDirector::modCollisions() const {
+    return findCollisions(_mods, modFiles());
+}
+
+bool ResourceDirector::setModEnabled(const std::string &name, bool enabled) {
+    ModEntry *mod = findMod(name);
+    if (!mod) {
+        return false;
+    }
+    mod->enabled = enabled;
+    mountMods();
+    return saveMods();
+}
+
+bool ResourceDirector::moveMod(const std::string &name, int direction) {
+    for (std::size_t i = 0; i < _mods.mods.size(); ++i) {
+        if (_mods.mods[i].name != name) {
+            continue;
+        }
+        resource::moveMod(_mods, i, direction);
+        mountMods();
+        return saveMods();
+    }
+    return false;
+}
+
+void ResourceDirector::reloadMods() {
+    scanMods();
+    mountMods();
+}
+
+void ResourceDirector::remountMods() {
+    mountMods();
+}
+
+bool ResourceDirector::saveMods() const {
+    if (_modsFile.empty()) {
+        return false;
+    }
+    return saveModSettings(_modsFile, _mods);
+}
+
+const std::filesystem::path &ResourceDirector::modsRoot() const {
+    return _modsRoot;
+}
+
+const std::filesystem::path &ResourceDirector::modsFile() const {
+    return _modsFile;
+}
+
 void ResourceDirector::loadLiveResources() {
     for (std::size_t i = 0; i < _odysseyRoots.livePackages.size(); ++i) {
         if (!_odysseyRoots.livePackages[i]) {
@@ -668,43 +811,47 @@ void ResourceDirector::loadGlobalResources() {
     if (_gameId == GameID::KotOR) {
         loadK1GlobalResources();
         loadLiveResources();
-        return;
-    }
+    } else {
+        auto keyPath = findFileIgnoreCase(_gamePath, kKeyFilename);
+        if (keyPath) {
+            _resources.addKEY(*keyPath, bucketOf(ResourceSourceBucket::KeyBif));
+        }
 
-    auto keyPath = findFileIgnoreCase(_gamePath, kKeyFilename);
-    if (keyPath) {
-        _resources.addKEY(*keyPath, bucketOf(ResourceSourceBucket::KeyBif));
-    }
+        loadTexturePackResources();
+        loadStreamResources();
 
-    loadTexturePackResources();
-    loadStreamResources();
-
-    for (const auto &lipsPath : lipsRoots(_gameId, _gamePath, _odysseyRoots)) {
-        for (auto &filename : g_globalLipFiles) {
-            if (auto globalLipPath = findFileIgnoreCase(lipsPath, filename)) {
-                // A global LIP archive is a caller-selected encapsulated
-                // source. Class 2 keeps it where it has always sat relative to
-                // the texture packs it is mounted after.
-                _resources.addERF(*globalLipPath,
-                                  ResourceOwner::Global,
-                                  bucketOf(ResourceSourceBucket::EncapsulatedClass2));
+        for (const auto &lipsPath : lipsRoots(_gameId, _gamePath, _odysseyRoots)) {
+            for (auto &filename : g_globalLipFiles) {
+                if (auto globalLipPath = findFileIgnoreCase(lipsPath, filename)) {
+                    // A global LIP archive is a caller-selected encapsulated
+                    // source. Class 2 keeps it where it has always sat relative
+                    // to the texture packs it is mounted after.
+                    _resources.addERF(*globalLipPath,
+                                      ResourceOwner::Global,
+                                      bucketOf(ResourceSourceBucket::EncapsulatedClass2));
+                }
             }
         }
+
+        if (auto patchPath = findFileIgnoreCase(_gamePath, kPatchFilename)) {
+            _resources.addERF(*patchPath,
+                              ResourceOwner::Global,
+                              bucketOf(ResourceSourceBucket::EncapsulatedClass1));
+        }
+        for (const auto &overridePath : looseOverrideRoots(_gameId, _gamePath, _odysseyRoots)) {
+            _resources.addFolder(overridePath,
+                                 ResourceOwner::Global,
+                                 bucketOf(ResourceSourceBucket::LooseDirectory));
+        }
+        loadRimsDirectory();
+        loadGlobalRimResource();
+        loadLiveResources();
     }
 
-    if (auto patchPath = findFileIgnoreCase(_gamePath, kPatchFilename)) {
-        _resources.addERF(*patchPath,
-                          ResourceOwner::Global,
-                          bucketOf(ResourceSourceBucket::EncapsulatedClass1));
-    }
-    for (const auto &overridePath : looseOverrideRoots(_gameId, _gamePath, _odysseyRoots)) {
-        _resources.addFolder(overridePath,
-                             ResourceOwner::Global,
-                             bucketOf(ResourceSourceBucket::LooseDirectory));
-    }
-    loadRimsDirectory();
-    loadGlobalRimResource();
-    loadLiveResources();
+    // Mods are the last loose sources mounted, so the load order outranks the
+    // game's own loose sources (Override, the streamed directories, rims) and
+    // each other in the order mods.json gives.
+    loadMods();
 }
 
 std::vector<ModuleSearchRoot> ResourceDirector::moduleSearchRoots() {

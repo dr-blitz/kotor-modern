@@ -17,6 +17,9 @@
 
 #include "console.h"
 
+#include <algorithm>
+#include <vector>
+
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/meshregistry.h"
@@ -232,7 +235,7 @@ void Console::executeInputText() {
     setPrompt();
 }
 
-void Console::execute(std::string_view command) {
+void Console::executeLine(std::string_view command) {
     if (command.empty() || command.front() == '#') {
         return;
     }
@@ -275,6 +278,22 @@ void Console::execute(std::string_view command) {
     } catch (const std::exception &ex) {
         printLine("Command failed: " + std::string(ex.what()));
     }
+}
+
+std::vector<game::IConsole::CommandInfo> Console::commandInfos() const {
+    std::vector<game::IConsole::CommandInfo> infos;
+    infos.reserve(_commands.size());
+    for (const Command &command : _commands) {
+        infos.push_back(game::IConsole::CommandInfo {command.name, command.description});
+    }
+    std::sort(infos.begin(), infos.end(), [](const auto &a, const auto &b) {
+        return a.name < b.name;
+    });
+    return infos;
+}
+
+std::string Console::outputText() {
+    return std::string(_buffer.str());
 }
 
 void Console::executeNextBatch() {

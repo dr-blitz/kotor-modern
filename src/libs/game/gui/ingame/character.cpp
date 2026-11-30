@@ -466,6 +466,8 @@ std::shared_ptr<ModelSceneNode> CharacterMenu::getSceneModel(ISceneGraph &sceneG
         }
     }
 
+    // The sheet shows the outfit, not only the equipped armour.
+    character->setOutfitOverride(partyLeader->outfit());
     character->loadAppearance();
     character->updateModelAnimation();
 

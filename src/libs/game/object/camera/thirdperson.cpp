@@ -22,6 +22,7 @@
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/camera/feel.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
@@ -117,9 +118,15 @@ void ThirdPersonCamera::load() {
     _zoom = _game.followCameraZoom();
     resetTilt();
     rebuildProjection();
+    info("Gameplay camera fovy " + std::to_string(glm::degrees(projectionFovy())));
 }
 
 float ThirdPersonCamera::projectionFovy() const {
+    // The gameplay camera takes the option; dialogue, animated, static and
+    // first-person cameras keep their own angles.
+    if (const int fov = _game.options().graphics.fov; fov > 0) {
+        return glm::radians(static_cast<float>(fov));
+    }
     return glm::radians(_style.viewAngle);
 }
 
@@ -162,9 +169,10 @@ bool ThirdPersonCamera::handleMouseWheel(const input::MouseWheelEvent &event) {
     if (notches == 0.0f) {
         return false;
     }
-    // Rolling the wheel forward brings the camera in.
-    const float zoom = glm::clamp(_game.followCameraZoom() * std::exp2(-kZoomStep * notches), kMinZoom, kMaxZoom);
-    _game.setFollowCameraZoom(zoom);
+    // Rolling the wheel forward brings the camera in. The step and the reach
+    // come from the camera options, whose defaults are these constants.
+    const CameraOptions &feel = _game.options().game.camera;
+    _game.setFollowCameraZoom(zoomTarget(_game.followCameraZoom(), notches, zoomStep(feel.zoomStep), maxZoom(feel.maxZoomOut)));
     return true;
 }
 
@@ -175,7 +183,7 @@ bool ThirdPersonCamera::updateZoom(float dt) {
     if (_zoom == target) {
         return false;
     }
-    _zoom += (target - _zoom) * (1.0f - std::exp(-kZoomRate * dt));
+    _zoom += (target - _zoom) * (1.0f - std::exp(-zoomRate(_game.options().game.camera.zoomSmoothing) * dt));
     if (std::abs(target - _zoom) < 0.001f) {
         _zoom = target;
     }
@@ -298,11 +306,12 @@ void ThirdPersonCamera::update(float dt) {
     updateTilt(dt);
     updateLookAtSwing(dt);
     // Under mouse look a held turn key turns the camera neither way.
+    // The turn options scale the authored speed; at their default the ramp and
+    // its ceiling are the constants.
+    const float turnScale = turnSpeedScale(_game.options().game.camera.turnSpeed);
     if (turnKey && !isMouseLookMode()) {
-        _rotationSpeed += kRotationAcceleration * dt;
-        if (_rotationSpeed > kMaxRotationSpeed) {
-            _rotationSpeed = kMaxRotationSpeed;
-        }
+        _rotationSpeed += kRotationAcceleration * dt * turnScale;
+        _rotationSpeed = std::min(_rotationSpeed, kMaxRotationSpeed * turnScale);
         _facing += (_rotateCCW ? 1.0f : -1.0f) * _rotationSpeed * dt;
         _facing = glm::mod(_facing, glm::two_pi<float>());
     }

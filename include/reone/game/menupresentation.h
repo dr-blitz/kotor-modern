@@ -165,6 +165,27 @@ struct MouseOptions {
     void save(const std::filesystem::path &path) const;
 };
 
+/**
+ * How the follow camera feels, stored in the configuration's Game Options
+ * section. Every value is a percentage of the authored behaviour, so the
+ * defaults change nothing.
+ */
+struct CameraOptions {
+    /** Distance one wheel notch moves, percent of the authored step. */
+    int zoomStep {25};
+    /** Farthest the wheel may bring the camera out, percent of the authored maximum. */
+    int maxZoomOut {100};
+    /** How quickly the camera eases to the wheel's distance, 0 to 100. */
+    int zoomSmoothing {50};
+    /** Turn keys' speed, percent of the authored rotation. */
+    int turnSpeed {100};
+
+    /** The options in the configuration, clamped; an option it does not set keeps its default. */
+    static CameraOptions load(const std::filesystem::path &path);
+    /** Write the options into the configuration, keeping every other line. */
+    void save(const std::filesystem::path &path) const;
+};
+
 /** Gameplay switches, stored in the configuration's Game Options section. */
 struct GameplayOptions {
     /**

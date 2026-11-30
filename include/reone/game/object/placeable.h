@@ -21,6 +21,7 @@
 #include <optional>
 
 #include "reone/resource/format/gffreader.h"
+#include "reone/scene/dynamiclight.h"
 #include "reone/scene/node/walkmesh.h"
 
 #include "../object.h"
@@ -388,7 +389,7 @@ private:
     int _shownAnimation {-1};
     std::shared_ptr<scene::WalkmeshSceneNode> _walkmesh;
     /** The placeable light its appearance carries, if any. */
-    std::shared_ptr<scene::SceneNode> _light;
+    std::unique_ptr<scene::DynamicLight> _light;
 
     // Scripts
 

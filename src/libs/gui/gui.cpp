@@ -81,18 +81,25 @@ void GUI::load(const Gff &gui) {
     applyLayout();
 }
 
-float GUI::scaledFactor() const {
-    // The interface scales by the limiting axis: content is as large as
-    // possible without cropping or changing its authored aspect.
-    //
-    // Background artwork is a separate cover layer drawn by renderBackground,
-    // so it does not enter this factor: composite GUIs such as the in-game tab
-    // strip and its active tab must share one coordinate space regardless of
-    // whether either of them carries a backdrop.
-    return std::min(
-               _options.width / static_cast<float>(_resolutionX),
-               _options.height / static_cast<float>(_resolutionY)) *
-           _options.guiScale;
+// The effective layout is logged when it changes, so a scripted run can prove
+// where an aspect policy and an anchor put the interface without reading
+// pixels. A resource log entry would need --logch; this one is global.
+void GUI::logLayout() {
+    const std::string signature = str(boost::format("%d/%d/%d/%.4f/%.4f/%d,%d/%dx%d") %
+                                      static_cast<int>(_options.guiAspect) %
+                                      static_cast<int>(_options.guiAnchor) %
+                                      (_options.guiHudAtEdges ? 1 : 0) %
+                                      _layout.scaleX % _layout.scaleY %
+                                      _layout.left % _layout.top % _layout.width % _layout.height);
+    if (signature == _loggedLayout) {
+        return;
+    }
+    _loggedLayout = signature;
+    info(str(boost::format("GUI layout: policy=%s anchor=%s hud=%s scale=%.4fx%.4f offset=%d,%d box=%dx%d screen=%dx%d") %
+             guiAspectName(_options.guiAspect) % guiAnchorName(_options.guiAnchor) %
+             (_options.guiHudAtEdges ? "edges" : "safe-area") %
+             _layout.scaleX % _layout.scaleY % _layout.left % _layout.top %
+             _layout.width % _layout.height % _options.width % _options.height));
 }
 
 void GUI::loadControl(const resource::generated::GUI_CONTROLS &gui) {
@@ -121,38 +128,45 @@ void GUI::loadControl(const resource::generated::GUI_CONTROLS &gui) {
 
 void GUI::positionRelativeToCenter(Control &control) {
     // Anchored controls - HUD icons, portraits, the minimap - scale like
-    // everything else, uniformly and aspect-preserved, while keeping their
-    // authored screen-edge attachment: the inset from the anchored edge
-    // scales with the same factor as the control itself. Before this they
-    // kept their native 800x600-era pixel sizes on any screen.
-    float s = scaledFactor();
+    // everything else while keeping their authored edge attachment: the inset
+    // from the anchored edge scales with the same factor as the control.
+    //
+    // The edge is the screen's unless the HUD is kept inside the interface
+    // box, which is the 4:3-safe area a wide screen leaves: there the icons
+    // hug the box instead, as they did on the displays the layout was drawn
+    // for.
+    const float sx = _layout.scaleX;
+    const float sy = _layout.scaleY;
+    const int rightEdge = _options.guiHudAtEdges ? _options.width : _layout.left + _layout.width;
+    const int bottomEdge = _options.guiHudAtEdges ? _options.height : _layout.top + _layout.height;
     Control::Extent extent(control.authoredExtent());
     bool anchorRight = extent.left >= 0.5f * _resolutionX;
     bool anchorBottom = extent.top >= 0.5f * _resolutionY;
-    int left = static_cast<int>(extent.left * s);
-    int top = static_cast<int>(extent.top * s);
+    int left = static_cast<int>(std::lround(extent.left * sx));
+    int top = static_cast<int>(std::lround(extent.top * sy));
     if (anchorRight) {
-        left = _options.width - static_cast<int>((_resolutionX - extent.left) * s);
+        left = rightEdge - static_cast<int>(std::lround((_resolutionX - extent.left) * sx));
     }
     if (anchorBottom) {
-        top = _options.height - static_cast<int>((_resolutionY - extent.top) * s);
+        top = bottomEdge - static_cast<int>(std::lround((_resolutionY - extent.top) * sy));
     }
     extent.left = left;
     extent.top = top;
-    extent.width = static_cast<int>(extent.width * s);
-    extent.height = static_cast<int>(extent.height * s);
-    control.setPresentationScale(s);
+    extent.width = static_cast<int>(std::lround(extent.width * sx));
+    extent.height = static_cast<int>(std::lround(extent.height * sy));
+    // A stretched frame keeps its authored thickness; its text follows the
+    // limiting axis, as textLayoutScale does everywhere else.
+    control.setPresentationScale(sx == sy ? sx : 1.0f, std::min(sx, sy));
     control.setExtent(std::move(extent));
 }
 
 void GUI::scaleRelativeToCenter(Control &control) {
-    float s = scaledFactor();
     Control::Extent extent(control.authoredExtent());
-    extent.left = screenCenter().x + static_cast<int>((extent.left - _resolutionX / 2) * s);
-    extent.top = screenCenter().y + static_cast<int>((extent.top - _resolutionY / 2) * s);
-    extent.width = static_cast<int>(extent.width * s);
-    extent.height = static_cast<int>(extent.height * s);
-    control.setPresentationScale(s);
+    extent.left = _layout.centerX() + static_cast<int>(std::lround((extent.left - _resolutionX / 2) * _layout.scaleX));
+    extent.top = _layout.centerY() + static_cast<int>(std::lround((extent.top - _resolutionY / 2) * _layout.scaleY));
+    extent.width = static_cast<int>(std::lround(extent.width * _layout.scaleX));
+    extent.height = static_cast<int>(std::lround(extent.height * _layout.scaleY));
+    control.setPresentationScale(_layout.scaleX == _layout.scaleY ? _layout.scaleX : 1.0f, std::min(_layout.scaleX, _layout.scaleY));
     control.setExtent(std::move(extent));
 }
 
@@ -169,11 +183,9 @@ void GUI::applyControlLayout(Control &control) {
         }
         break;
     case ScalingMode::Scaled:
-    case ScalingMode::ScaledTopCenter: {
-        float factor = scaledFactor();
-        control.stretch(factor, factor);
+    case ScalingMode::ScaledTopCenter:
+        control.stretch(_layout.scaleX, _layout.scaleY);
         break;
-    }
     default:
         break;
     }
@@ -184,6 +196,16 @@ void GUI::applyLayout() {
         return;
     }
 
+    _layout = computeGuiLayout(
+        _options.guiAspect,
+        _options.guiAnchor,
+        _options.width,
+        _options.height,
+        _resolutionX,
+        _resolutionY,
+        _options.guiScale);
+    logLayout();
+
     _rootOffset = {0, 0};
 
     if (_scaling == ScalingMode::Center) {
@@ -193,12 +215,9 @@ void GUI::applyLayout() {
     } else if (_scaling == ScalingMode::CenterHorizontal) {
         _rootOffset.x = screenCenter().x - _resolutionX / 2;
     } else if (_scaling == ScalingMode::Scaled || _scaling == ScalingMode::ScaledTopCenter) {
-        float factor = scaledFactor();
-        int scaledWidth = static_cast<int>(_resolutionX * factor);
-        int scaledHeight = static_cast<int>(_resolutionY * factor);
-        _rootOffset.x = (_options.width - scaledWidth) / 2;
+        _rootOffset.x = _layout.left;
         if (_scaling == ScalingMode::Scaled) {
-            _rootOffset.y = (_options.height - scaledHeight) / 2;
+            _rootOffset.y = _layout.top;
         }
     }
 
