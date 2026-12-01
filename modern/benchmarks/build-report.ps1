@@ -90,8 +90,9 @@ foreach ($scene in @($summary.scenes)) {
 }
 
 $data = [ordered]@{
-    createdAt = $summary.createdAt; engine = $summary.engine; engineSha = $summary.engineSha256
-    game = $summary.game; gameSource = $summary.gameSource; resolution = "$($summary.width)x$($summary.height)"
+    # Leaf names only: the report is shared, and full paths describe the machine that ran it.
+    createdAt = $summary.createdAt; engine = (Split-Path -Leaf $summary.engine); engineSha = $summary.engineSha256
+    game = (Split-Path -Leaf $summary.game); gameSource = $summary.gameSource; resolution = "$($summary.width)x$($summary.height)"
     baseline = [bool]$baseline; gate = $summary.gate; rows = $rows; scenes = $scenes
 }
 # "</" inside a script block would end it early.

@@ -19,21 +19,22 @@ keeps a hash-checked way back.
 > *Knights of the Old Republic* are trademarks of their owners. This is an unofficial fan project, not affiliated
 > with Lucasfilm, BioWare, Obsidian or the stores.
 
-<!-- Screenshots: docs/media/README.md lists the file names to add. -->
-![Modern lighting in a Taris cantina](docs/media/hero.png)
+![Modern lighting in a Taris cantina](docs/media/hero.jpg)
 
 ## Showcase
 
-Classic renderer against modern lighting, same viewpoint and frame, captured with the
-[benchmark suite](docs/BENCHMARKS.md):
+Classic renderer (left) against the modern lighting profile (right), same viewpoint and frame, captured
+with the [benchmark suite](docs/BENCHMARKS.md). For full-resolution before/after with a draggable split,
+zoom and keyboard navigation, open [the comparison viewer](docs/compare/index.html) (download or clone the
+repository and open the file in a browser).
 
-| Scene | Classic | Modern |
+| What to look at | Classic | Modern |
 |---|---|---|
-| Endar Spire corridor | ![](docs/media/classic-vs-modern-endar-classic.png) | ![](docs/media/classic-vs-modern-endar-modern.png) |
-| Dantooine daylight | ![](docs/media/classic-vs-modern-dantooine-classic.png) | ![](docs/media/classic-vs-modern-dantooine-modern.png) |
-| Taris cantina | ![](docs/media/classic-vs-modern-cantina-classic.png) | ![](docs/media/classic-vs-modern-cantina-modern.png) |
-| Taris undercity | ![](docs/media/classic-vs-modern-undercity-classic.png) | ![](docs/media/classic-vs-modern-undercity-modern.png) |
-| Character close-up | ![](docs/media/classic-vs-modern-closeup-classic.png) | ![](docs/media/classic-vs-modern-closeup-modern.png) |
+| **Sun shadows**: a ship's long, soft shadow across the paving | ![](docs/media/shadows-classic.jpg) | ![](docs/media/shadows-showcase.jpg) |
+| **Lightsaber light**: the blade lights the corridor around it | ![](docs/media/saber-classic.jpg) | ![](docs/media/saber-showcase.jpg) |
+| **Skin and faces**: subsurface scattering under low sun | ![](docs/media/face-classic.jpg) | ![](docs/media/face-showcase.jpg) |
+| **Surface relief**: parallax and detail on stone and metal | ![](docs/media/relief-classic.jpg) | ![](docs/media/relief-showcase.jpg) |
+| **Bounce light**: neon and lamps colour the cantina | ![](docs/media/bounce-classic.jpg) | ![](docs/media/bounce-showcase.jpg) |
 
 ## Features
 

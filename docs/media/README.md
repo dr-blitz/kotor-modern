@@ -1,29 +1,18 @@
-# Media slots
+# Media
 
-The front-page README points at these files. Drop the screenshots in with these names; nothing else
-references the folder.
+Images used by the front-page README, captured with `modern\benchmark-suite.ps1` (profiles `classic` and
+`showcase`) and saved as JPEG.
 
-| File | What to show |
+| File | Scene and viewpoint |
 |---|---|
-| `hero.png` | the best modern frame in the set, wide crop, no HUD |
-| `classic-vs-modern-endar-classic.png` / `-modern.png` | Endar Spire corridor, classic then modern |
-| `classic-vs-modern-dantooine-classic.png` / `-modern.png` | Dantooine daylight, classic then modern |
-| `classic-vs-modern-cantina-classic.png` / `-modern.png` | Taris cantina, classic then modern |
-| `classic-vs-modern-undercity-classic.png` / `-modern.png` | Taris undercity, classic then modern |
-| `classic-vs-modern-closeup-classic.png` / `-modern.png` | robe close-up, classic then modern |
+| `hero.jpg` | `05-colour-bounce`, `a-hall`, showcase |
+| `shadows-*.jpg` | `01-outdoor-sun-shadows`, `a-ship-shadow` |
+| `saber-*.jpg` | `02-dark-saber`, `a-corridor` |
+| `face-*.jpg` | `03-face-closeup`, `b-three-quarter` |
+| `relief-*.jpg` | `04-surface-relief`, `a-paving` |
+| `bounce-*.jpg` | `05-colour-bounce`, `b-neon-bar` |
 
-## Recording them
-
-`modern\benchmark-suite.ps1` already produces exactly this framing twice per scene — `classic` at
-`modern\run\benchmark\<stamp>\classic\<scene>\shots\` and `showcase` at
-`...\showcase\<scene>\shots\` — as PNG next to the TGA.
-
-1. Run the pair for one scene: `.\modern\benchmark-suite.ps1 -Scenes 05-colour-bounce -Profiles classic,showcase`
-2. Open `report.html` in that run, drag the split to taste, screenshot the figure, or take the pair of PNG
-   directly and crop the HUD.
-3. Name the files as above, keeping the two sides from the same viewpoint.
-4. Keep each side under roughly 300 KB (`Get-FileHash` the archive afterwards, the release packager does not
-   carry these).
-
-Screenshots of modded scenes are welcome too, but the gallery pairs must stay classic against modern on the
-same frame.
+`docs/compare/` holds the full-resolution comparison viewer for the same run (classic and showcase only).
+To refresh both, run the suite, convert the PNGs from the run folder to JPEG with the same names, and rebuild
+the viewer with `modern\benchmarks\build-report.ps1 -RunDir <folder> -OutputPath docs\compare\index.html`;
+do not publish the run's `summary.json`, it records local paths.
