@@ -37,7 +37,7 @@ void FrameTrace::record() {
     if (!_first) {
         _first = now;
     } else if (_frames < kMaxFrames) {
-        if (!_events.empty()) {
+        if (_frames > 0) {
             _events += ',';
         }
         _events += "{\"name\":\"frame\",\"cat\":\"present\",\"ph\":\"X\",\"ts\":" + std::to_string(micros(*_previous - *_first)) +
@@ -63,16 +63,16 @@ void FrameTrace::flush() {
         }
         _out << "{\"displayTimeUnit\":\"ms\",\"traceEvents\":[";
     }
-    if (_events.size() > _flushed) {
-        _out << _events.substr(_flushed);
-        _flushed = _events.size();
+    if (!_events.empty()) {
+        _out << _events;
+        _events.clear();
     }
     // A fixed-width footer is overwritten by the next flush, so a crash still
     // leaves a readable trace and the file is not rewritten from the start.
     const auto footerAt = _out.tellp();
     char footer[96];
     std::snprintf(footer, sizeof(footer),
-                  "],\"metadata\":{\"source\":\"kotor-engine\",\"frames\":%07d}}", _frames);
+                  "],\"metadata\":{\"source\":\"kotor-modern\",\"frames\":%7d}}", _frames);
     _out << footer;
     _out.flush();
     _out.seekp(footerAt);

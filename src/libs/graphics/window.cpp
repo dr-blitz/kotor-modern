@@ -62,7 +62,7 @@ void Window::init() {
         flags |= SDL_WINDOW_HIDDEN;
     }
     _window = SDL_CreateWindow(
-        "reone",
+        "kotor-modern",
         _options.width * _options.winScale / 100,
         _options.height * _options.winScale / 100,
         flags);

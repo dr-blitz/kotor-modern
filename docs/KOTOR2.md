@@ -10,11 +10,13 @@
 A Steam or GOG TSL install is the folder that contains `swkotor2.exe` and `streamvoice`.
 
 ```powershell
-.\build-x64\bin\engine.exe --game "D:\Games\Knights of the Old Republic II"
+Set-Location .\build-x64\bin
+.\engine.exe --game "D:\Games\Knights of the Old Republic II"
 ```
 
-`shaderpack.erf` must be in the working directory (the build puts it beside `engine.exe`). Saves the engine
-writes go under that install's `saves` directory; keep the working directory outside the game folder.
+Run from `build-x64\bin` so the engine finds `shaderpack.erf` beside `engine.exe`. Saves are written under the
+game install's `saves` directory; keeping the working directory outside the install avoids placing engine logs
+and other runtime output there.
 
 What follows the detected game:
 

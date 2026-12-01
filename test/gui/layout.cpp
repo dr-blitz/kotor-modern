@@ -80,6 +80,21 @@ TEST(GuiLayout, anchors_place_the_box_against_their_edges) {
     EXPECT_EQ(240, fit(GuiAnchor::Bottom).left);
 }
 
+TEST(GuiLayout, hud_edges_include_the_safe_box_origin) {
+    const GuiLayout layout = fit(GuiAnchor::Center);
+    const HudEdges edges = hudEdges(layout, false, kW, kH);
+    const HudEdges screen = hudEdges(layout, true, kW, kH);
+
+    EXPECT_EQ(240, edges.left);
+    EXPECT_EQ(0, edges.top);
+    EXPECT_EQ(1680, edges.right);
+    EXPECT_EQ(1080, edges.bottom);
+    EXPECT_EQ(0, screen.left);
+    EXPECT_EQ(0, screen.top);
+    EXPECT_EQ(kW, screen.right);
+    EXPECT_EQ(kH, screen.bottom);
+}
+
 TEST(GuiLayout, a_shorter_screen_anchors_top_and_bottom) {
     // 640x480 design in a 640x1000 screen: fit leaves a bar above and below.
     const GuiLayout top = computeGuiLayout(GuiAspectPolicy::Fit, GuiAnchor::Top, 640, 1000, kDesignW, kDesignH, 1.0f);

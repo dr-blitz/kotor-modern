@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-  Build the portable Windows x64 release zip: engine, runtime DLLs, shader pack, patcher, license and README.
+  Build the portable Windows x64 release zip: engine, runtime DLLs, shader pack, patcher and license notices.
 
 .DESCRIPTION
   Collects build-x64\bin\engine.exe, the runtime DLLs beside it, shaderpack.erf, Patch-KOTOR.bat,
-  install-steam-patcher.ps1, the GPL-3.0 text and a generated README.txt into
+  install-steam-patcher.ps1, the GPL-3.0 text, third-party notices and a generated README.txt into
   modern\dist\kotor-modern-patcher-win64.zip, with a SHA256SUMS.txt inside and the zip's own hash in a
   .sha256 file beside it.
 
@@ -54,6 +54,7 @@ $bin = Join-Path $repo 'build-x64\bin'
 $engineSource = Join-Path $bin 'engine.exe'
 $shaderSource = Join-Path $bin 'shaderpack.erf'
 $patcherSource = Join-Path $PSScriptRoot 'install-steam-patcher.ps1'
+$steamLibrariesSource = Join-Path $PSScriptRoot 'steam-libraries.ps1'
 $launcherSource = Join-Path $PSScriptRoot 'Patch-KOTOR.bat'
 $licenseSource = Join-Path $repo 'COPYING'
 if (-not $OutputDir) { $OutputDir = Join-Path $PSScriptRoot 'dist' }
@@ -85,6 +86,78 @@ function Assert-File([string]$Path, [string]$What) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "$What missing: $Path" }
 }
 
+function Get-VcpkgInstallInfo {
+    $cache = Join-Path $repo 'build-x64\CMakeCache.txt'
+    if (-not (Test-Path -LiteralPath $cache -PathType Leaf)) {
+        throw 'Cannot find build-x64\CMakeCache.txt; build the engine before packaging.'
+    }
+
+    $installedEntry = Select-String -LiteralPath $cache -Pattern '^VCPKG_INSTALLED_DIR:PATH=(.+)$' |
+        Select-Object -Last 1
+    $tripletEntry = Select-String -LiteralPath $cache -Pattern '^VCPKG_TARGET_TRIPLET:STRING=(.+)$' |
+        Select-Object -Last 1
+    if (-not $installedEntry -or -not $tripletEntry) {
+        throw "The build cache does not identify its vcpkg install directory and target triplet: $cache"
+    }
+
+    $installedDir = [IO.Path]::GetFullPath($installedEntry.Matches[0].Groups[1].Value)
+    $triplet = $tripletEntry.Matches[0].Groups[1].Value
+    $shareRoot = Join-Path (Join-Path $installedDir $triplet) 'share'
+    if (-not (Test-Path -LiteralPath $shareRoot -PathType Container)) {
+        throw "Cannot find vcpkg license files for $triplet at $shareRoot"
+    }
+    [pscustomobject]@{ InstalledDir = $installedDir; Triplet = $triplet; ShareRoot = $shareRoot }
+}
+
+function Get-ThirdPartyLicenseText {
+    $sections = New-Object Collections.Generic.List[string]
+    $vcpkg = Get-VcpkgInstallInfo
+    $ports = @(Get-ChildItem -LiteralPath $vcpkg.ShareRoot -Directory | Sort-Object Name)
+    foreach ($required in @('boost-headers', 'ffmpeg', 'fmt', 'glm', 'libmad', 'openal-soft', 'sdl3')) {
+        $port = $ports | Where-Object Name -eq $required | Select-Object -First 1
+        if (-not $port -or -not (Test-Path -LiteralPath (Join-Path $port.FullName 'copyright') -PathType Leaf)) {
+            throw "Required vcpkg license is missing for '$required' in $($vcpkg.ShareRoot)"
+        }
+    }
+    foreach ($port in $ports) {
+        $path = Join-Path $port.FullName 'copyright'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $name = "$($port.Name) (vcpkg)"
+        $text = Get-Content -LiteralPath $path -Raw
+        if (-not $text) { throw "The vcpkg license file is empty: $path" }
+        $sections.Add("$name`r`n$('=' * $name.Length)`r`n$text")
+    }
+
+    $localLicenses = @(
+        @{ Name = 'Dear ImGui (MIT)'; Path = Join-Path $repo 'extern\dearimgui\LICENSE.txt' },
+        @{ Name = 'GLM'; Path = Join-Path $repo 'extern\glm\copying.txt' },
+        @{ Name = 'libbacktrace (BSD 3-clause)'; Path = Join-Path $repo 'extern\libbacktrace\LICENSE' },
+        @{ Name = 'CMU Pronouncing Dictionary'; Path = Join-Path $repo 'extern\cmudict\LICENSE.txt' },
+        @{ Name = 'Apache License 2.0 (GLAD)'; Path = Join-Path $PSScriptRoot 'licenses\Apache-2.0.txt' },
+        @{ Name = 'WTFPL 2.0 (GLAD)'; Path = Join-Path $PSScriptRoot 'licenses\WTFPL.txt' }
+    )
+    foreach ($license in $localLicenses) {
+        Assert-File $license.Path "$($license.Name) license"
+        $sections.Add("$($license.Name)`r`n$('=' * $license.Name.Length)`r`n$(Get-Content -LiteralPath $license.Path -Raw)")
+    }
+
+    $stbPath = Join-Path $repo 'extern\dearimgui\imstb_truetype.h'
+    Assert-File $stbPath 'ImGui stb license source'
+    $stbMatch = [regex]::Match((Get-Content -LiteralPath $stbPath -Raw),
+        '(?s)/\*\r?\n-+\r?\nThis software is available under 2 licenses.*?\r?\n\*/')
+    if (-not $stbMatch.Success) { throw 'Could not extract the embedded stb license notice.' }
+    $sections.Add("Dear ImGui stb components (MIT or public domain)`r`n===============================================`r`n$($stbMatch.Value)")
+
+    $khronosPath = Join-Path $repo 'extern\glad\include\KHR\khrplatform.h'
+    Assert-File $khronosPath 'Khronos license source'
+    $khronosMatch = [regex]::Match((Get-Content -LiteralPath $khronosPath -Raw),
+        '(?s)/\*\r?\n\*\* Copyright \(c\) 2008-2018 The Khronos Group Inc\..*?\*/')
+    if (-not $khronosMatch.Success) { throw 'Could not extract the Khronos license notice.' }
+    $sections.Add("Khronos KHR platform header`r`n============================`r`n$($khronosMatch.Value)")
+    $sections.Add("GLAD generated OpenGL loader`r`n============================`r`nSPDX-License-Identifier: (WTFPL OR CC0-1.0) AND Apache-2.0. This distribution uses the WTFPL and Apache License 2.0 texts included above.")
+    [string]::Join("`r`n`r`n", $sections)
+}
+
 # A release must not carry a developer machine path in the files a user reads.
 function Test-NoLocalPaths([string]$Path) {
     $hits = @(Select-String -LiteralPath $Path -Pattern '[A-Za-z]:\\(Users|dev|SteamLibrary)\\' -ErrorAction SilentlyContinue)
@@ -96,13 +169,22 @@ function Invoke-Package {
     Assert-File $engineSource 'engine.exe'
     Assert-File $shaderSource 'shaderpack.erf'
     Assert-File $patcherSource 'install-steam-patcher.ps1'
+    Assert-File $steamLibrariesSource 'steam-libraries.ps1'
     Assert-File $launcherSource 'Patch-KOTOR.bat'
     Assert-File $licenseSource 'COPYING'
     $dlls = @(Get-ChildItem -LiteralPath $bin -File -Filter '*.dll' | Sort-Object Name)
     if ($dlls.Count -eq 0) { throw "No runtime DLLs beside engine.exe in $bin; the build output looks incomplete" }
+    $streamlineDlls = @($dlls | Where-Object { $_.Name -match '^(?:sl\..*|nvngx_.*)\.dll$' })
+    if ($streamlineDlls.Count -gt 0) {
+        throw ("Streamline runtime DLLs must not be included in a public release: {0}" -f
+            (($streamlineDlls | ForEach-Object Name) -join ', '))
+    }
 
     if (-not (Test-NoLocalPaths $patcherSource)) {
         throw 'install-steam-patcher.ps1 still carries a developer path; a release must not'
+    }
+    if (-not (Test-NoLocalPaths $steamLibrariesSource)) {
+        throw 'steam-libraries.ps1 still carries a developer path; a release must not'
     }
     if (-not (Test-NoLocalPaths $launcherSource)) {
         throw 'Patch-KOTOR.bat still carries a developer path; a release must not'
@@ -115,13 +197,17 @@ function Invoke-Package {
     }
     $versionText = Get-VersionText
     $readmeText = Get-Readme $versionText
+    $thirdPartyLicenseText = Get-ThirdPartyLicenseText
     if ($readmeText -match '[A-Za-z]:\\(Users|dev|SteamLibrary)\\') { throw 'The generated README carries a developer path' }
+    if ($thirdPartyLicenseText -match '[A-Za-z]:\\(Users|dev|SteamLibrary)\\') { throw 'Third-party license notices carry a developer path' }
 
     $payload = New-Object Collections.Generic.List[object]
     $payload.Add([pscustomobject]@{ Name = 'README.txt'; Source = $null; Text = $readmeText })
     $payload.Add([pscustomobject]@{ Name = 'LICENSE'; Source = $licenseSource; Text = $null })
+    $payload.Add([pscustomobject]@{ Name = 'THIRD_PARTY_LICENSES.txt'; Source = $null; Text = $thirdPartyLicenseText })
     $payload.Add([pscustomobject]@{ Name = 'Patch-KOTOR.bat'; Source = $launcherSource; Text = $null })
     $payload.Add([pscustomobject]@{ Name = 'install-steam-patcher.ps1'; Source = $patcherSource; Text = $null })
+    $payload.Add([pscustomobject]@{ Name = 'steam-libraries.ps1'; Source = $steamLibrariesSource; Text = $null })
     foreach ($dll in $dlls) { $payload.Add([pscustomobject]@{ Name = $dll.Name; Source = $dll.FullName; Text = $null }) }
     $payload.Add([pscustomobject]@{ Name = 'engine.exe'; Source = $engineSource; Text = $null })
     $payload.Add([pscustomobject]@{ Name = 'shaderpack.erf'; Source = $shaderSource; Text = $null })
@@ -155,7 +241,8 @@ function Invoke-Package {
     foreach ($item in $payload) {
         $target = Join-Path $root $item.Name
         if ($item.Text) {
-            Set-Content -LiteralPath $target -Value $item.Text -Encoding ascii
+            $encoding = if ($item.Name -eq 'THIRD_PARTY_LICENSES.txt') { 'utf8' } else { 'ascii' }
+            Set-Content -LiteralPath $target -Value $item.Text -Encoding $encoding
         } else {
             $sourceHash = Get-Sha256 $item.Source
             Copy-Item -LiteralPath $item.Source -Destination $target
@@ -188,6 +275,9 @@ function Invoke-Package {
 
         $launcher = Join-Path $extracted 'Patch-KOTOR.bat'
         if (-not (Test-Path -LiteralPath $launcher)) { throw 'Patch-KOTOR.bat did not survive the zip' }
+        if (-not (Test-Path -LiteralPath (Join-Path $extracted 'steam-libraries.ps1'))) {
+            throw 'steam-libraries.ps1 did not survive the zip'
+        }
         $launcherText = Get-Content -LiteralPath $launcher -Raw
         foreach ($needle in '%~dp0', 'install-steam-patcher.ps1', 'ExecutionPolicy Bypass') {
             if ($launcherText -notmatch [regex]::Escape($needle)) { throw "The extracted launcher lost '$needle'" }
@@ -196,7 +286,15 @@ function Invoke-Package {
         $patcher = Join-Path $extracted 'install-steam-patcher.ps1'
         $statusArgs = @('-Status')
         $dryArgs = @('-DryRun')
-        if ($GamePath) { $statusArgs += @('-GamePath', $GamePath); $dryArgs += @('-GamePath', $GamePath) }
+        $verificationGame = $GamePath
+        if (-not $verificationGame) {
+            $verificationGame = Join-Path $verifyDir 'game-fixture'
+            $null = New-Item -ItemType Directory -Force -Path $verificationGame
+            Set-Content -LiteralPath (Join-Path $verificationGame 'chitin.key') -Value '' -Encoding ascii
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $verificationGame 'streamwaves')
+        }
+        $statusArgs += @('-GamePath', $verificationGame)
+        $dryArgs += @('-GamePath', $verificationGame)
         $statusOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $patcher @statusArgs 2>&1)
         $statusCode = $LASTEXITCODE
         $buildLine = @($statusOut | Where-Object { $_ -match '^Build:\s+' })[-1]
@@ -235,7 +333,7 @@ function Get-Readme([string]$VersionText) {
 kotor-modern-patcher - Windows x64
 ==================================
 
-By dr-blitz, https://github.com/dr-blitz. GPL-3.0.
+Project: https://github.com/dr-blitz/kotor-modern. GPL-3.0.
 
 An unofficial, GPL-3.0 modernization patcher for Star Wars: Knights of the Old Republic (2003) and
 Knights of the Old Republic II: The Sith Lords. It replaces the game's 32-bit executable with a 64-bit
@@ -249,10 +347,12 @@ Contents
 --------
   Patch-KOTOR.bat             double-click launcher for install, status and restore
   install-steam-patcher.ps1   installer, uninstaller and status report
+  steam-libraries.ps1         Steam library discovery helper
   engine.exe                  the 64-bit engine (deployed as swkotor.exe or swkotor2.exe)
   *.dll                       the runtime libraries it loads
   shaderpack.erf              its shaders
   LICENSE                     GPL-3.0
+  THIRD_PARTY_LICENSES.txt    notices and license texts for bundled dependencies
   SHA256SUMS.txt              hashes of everything above
 
 Requirements
@@ -272,6 +372,8 @@ Install
 Use 4 in the same menu for a dry-run preview that writes nothing.
 
 The original executable goes to _vanilla_backup\ inside the game folder, with SHA-256 hashes.
+On uninstall, your current reone.cfg, mods.json and outfits.json are preserved under
+%LOCALAPPDATA%\kotor-modern\<gameId>; saved data from older builds in the kotor-engine folder is reused.
 
 A store file check (Steam "Verify integrity of game files", GOG "Verify/Repair") puts the vanilla
 executable back. Use 2 in the menu to see that state and what repairs or removes the deploy.
@@ -283,7 +385,7 @@ Status and uninstall
      powershell -ExecutionPolicy Bypass -File .\install-steam-patcher.ps1 -Status
      powershell -ExecutionPolicy Bypass -File .\install-steam-patcher.ps1 -Uninstall
 
--Restore restores every backed-up file after checking its hash and removes what the patcher added.
+-Uninstall restores every backed-up file after checking its hash and removes what the patcher added.
 
 Verify the download
 -------------------
@@ -296,7 +398,8 @@ Credits
   dr-blitz          the modernization fork, this patcher and the settings panel
   modawan/reone     the engine this forks, https://github.com/modawan/reone
   seedhartha/reone  the engine that came before it
-  Dear ImGui, SDL3, OpenAL Soft, FFmpeg, Boost, fmt, libbacktrace and cmudict keep their own licenses.
+  Dear ImGui, SDL3, OpenAL Soft, FFmpeg, Boost, fmt, libbacktrace, GLM, GLAD, stb and cmudict keep their own licenses.
+  See THIRD_PARTY_LICENSES.txt for the notices and license texts.
   Star Wars and Knights of the Old Republic are trademarks of their owners; no game data is included.
 
 License: GPL-3.0, see LICENSE.

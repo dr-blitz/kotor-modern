@@ -213,9 +213,9 @@ void ModernPanel::draw(Game &game, float dt) {
             pushTheme();
         }
         if (ImGui::Begin("kotor-modern", &_open)) {
-            ImGui::TextColored(kAccent, "KOTOR ENGINE");
+            ImGui::TextColored(kAccent, "KOTOR-MODERN");
             ImGui::SameLine();
-            ImGui::TextDisabled("— interface  |  F1 toggles");
+            ImGui::TextDisabled("interface  |  F1 toggles");
             ImGui::Separator();
             const auto flags = [this](int tab) {
                 return _tab == tab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
@@ -300,10 +300,15 @@ void ModernPanel::drawWatermark(bool modern) {
                                     ImGuiWindowFlags_NoDocking;
     if (ImGui::Begin("kotor-modern badge", nullptr, flags)) {
         if (modern) {
-            ImGui::TextColored(kAccent, "\u25cf");
+            const ImVec2 cursor = ImGui::GetCursorScreenPos();
+            const float lineHeight = ImGui::GetTextLineHeight();
+            const float radius = lineHeight * 0.3f;
+            ImGui::GetWindowDrawList()->AddCircleFilled(
+                ImVec2(cursor.x + radius, cursor.y + lineHeight * 0.5f), radius, ImGui::GetColorU32(kAccent));
+            ImGui::Dummy(ImVec2(radius * 2.0f, lineHeight));
             ImGui::SameLine();
         }
-        ImGui::Text("kotor-engine | F1: settings | %.0f fps", _fps);
+        ImGui::Text("kotor-modern | F1: settings | %.0f fps", _fps);
     }
     ImGui::End();
     if (modern) {
@@ -522,7 +527,7 @@ void ModernPanel::drawGraphicsTab(Game &game) {
     }
 }
 
-// The look a creature wears over its equipment. The armour and every
+// The look a creature wears over its equipment. The armor and every
 // statistic from it stay as they are; only the body model, its texture and
 // the head drawn change, and the choice is kept in outfits.json.
 void ModernPanel::drawOutfitterTab(Game &game) {
@@ -531,7 +536,7 @@ void ModernPanel::drawOutfitterTab(Game &game) {
         party.push_back(std::move(player));
     }
     for (const auto &member : game.party().members()) {
-        if (member.creature) {
+        if (member.creature && std::find(party.begin(), party.end(), member.creature) == party.end()) {
             party.push_back(member.creature);
         }
     }
@@ -547,7 +552,16 @@ void ModernPanel::drawOutfitterTab(Game &game) {
     std::vector<const char *> nameLabels;
     names.reserve(party.size());
     for (const auto &creature : party) {
-        names.push_back(creature->tag());
+        const std::string &first = creature->firstName();
+        const std::string &last = creature->lastName();
+        std::string name = first;
+        if (!last.empty()) {
+            if (!name.empty()) {
+                name += ' ';
+            }
+            name += last;
+        }
+        names.push_back(name.empty() ? creature->tag() : std::move(name));
     }
     for (const auto &name : names) {
         nameLabels.push_back(name.c_str());
@@ -582,7 +596,7 @@ void ModernPanel::drawOutfitterTab(Game &game) {
         });
         if (!known) {
             choices.push_back(item);
-            bodyLabels.push_back(item->tag());
+            bodyLabels.push_back(item->localizedName().empty() ? item->tag() : item->localizedName());
         }
     }
     int bodyIndex = 0;
@@ -608,8 +622,8 @@ void ModernPanel::drawOutfitterTab(Game &game) {
     }
 
     changed |= ImGui::Checkbox("Hide headgear", &outfit.headHidden);
-    changed |= ImGui::Checkbox("Hide armour", &outfit.equipmentHidden);
-    ImGui::TextDisabled("Armour class and other statistics stay the equipped item's.");
+    changed |= ImGui::Checkbox("Hide armor", &outfit.equipmentHidden);
+    ImGui::TextDisabled("Armor class and other statistics stay the equipped item's.");
 
     ImGui::Separator();
     if (ImGui::Button("Clear outfit")) {
@@ -864,9 +878,14 @@ void ModernPanel::drawCheatsTab(Game &game) {
 // reads the options every frame, so the change is live, and the file keeps it.
 void ModernPanel::drawCameraTab(Game &game) {
     CameraOptions &feel = game.options().game.camera;
-    ImGui::TextDisabled("Percent of the camera's authored behaviour; 100 leaves it as drawn.");
+    ImGui::TextDisabled("Percent of the camera's authored behavior; 100 leaves it as drawn.");
 
     sectionHeading("Wheel zoom");
+    bool wheelZoom = game.options().game.wheelZoom;
+    if (ImGui::Checkbox("Mouse-wheel zoom", &wheelZoom)) {
+        game.options().game.wheelZoom = wheelZoom;
+        game.saveCameraOptions();
+    }
     int step = feel.zoomStep;
     if (ImGui::SliderInt("Zoom step", &step, kMinZoomStepPercent, kMaxZoomStepPercent, "%d%% of authored")) {
         feel.zoomStep = clampZoomStepPercent(step);

@@ -75,6 +75,20 @@ struct GuiLayout {
     }
 };
 
+struct HudEdges {
+    int left;
+    int top;
+    int right;
+    int bottom;
+};
+
+inline HudEdges hudEdges(const GuiLayout &layout, bool atScreenEdges, int screenWidth, int screenHeight) {
+    if (atScreenEdges) {
+        return {0, 0, screenWidth, screenHeight};
+    }
+    return {layout.left, layout.top, layout.left + layout.width, layout.top + layout.height};
+}
+
 inline bool isLeftAnchored(GuiAnchor anchor) {
     return anchor == GuiAnchor::Left || anchor == GuiAnchor::TopLeft || anchor == GuiAnchor::BottomLeft;
 }

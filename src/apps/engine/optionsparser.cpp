@@ -55,6 +55,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options_description descCommon;
     descCommon.add_options()                                                                                                    //
         ("game", value<std::string>(), "path to game directory")                                                                //
+        ("help,h", bool_switch(), "show this help and exit")                                                                   //
         ("commands-file", value<std::string>()->default_value(""), "execute console commands from a file at startup")           //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
@@ -136,6 +137,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
     const auto commandLine = parse_command_line(_argc, _argv, descCmdLine);
     variables_map commandLineVars;
     store(commandLine, commandLineVars);
+    if (commandLineVars["help"].as<bool>()) {
+        std::cout << descCmdLine << std::endl;
+        return nullptr;
+    }
     variables_map vars;
     store(commandLine, vars);
     // A configuration that is there but cannot be read, whether it fails to
@@ -218,9 +223,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.pbr = vars["pbr"].as<bool>();
     options->graphics.bloom = vars["bloom"].as<bool>();
     options->graphics.bloomThreshold = clampBloomThreshold(
-        !commandLineVars["bloom-threshold"].defaulted() ? commandLineVars["bloom-threshold"].as<float>() : vars["bloom_threshold"].as<float>());
+        !vars["bloom-threshold"].defaulted() ? vars["bloom-threshold"].as<float>() : vars["bloom_threshold"].as<float>());
     options->graphics.bloomIntensity = clampBloomIntensity(
-        !commandLineVars["bloom-intensity"].defaulted() ? commandLineVars["bloom-intensity"].as<float>() : vars["bloom_intensity"].as<float>());
+        !vars["bloom-intensity"].defaulted() ? vars["bloom-intensity"].as<float>() : vars["bloom_intensity"].as<float>());
     options->graphics.ssao = vars["ssao"].as<bool>();
     options->graphics.ssr = vars["ssr"].as<bool>();
     options->graphics.fxaa = vars["fxaa"].as<bool>();
@@ -271,7 +276,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.subsurface = std::clamp(options->graphics.subsurface, 0.0f, 1.0f);
     options->graphics.debugVelocity = vars["debugvelocity"].as<bool>();
     options->graphics.textureQuality = static_cast<TextureQuality>(vars["texquality"].as<int>());
-    options->graphics.shadowResolution = 1 << (10 + vars["shadowres"].as<int>());
+    const int shadowResolution = vars["shadowres"].as<int>();
+    if (shadowResolution < -1 || shadowResolution > 4) {
+        throw std::invalid_argument("--shadowres must be between -1 and 4");
+    }
+    options->graphics.shadowResolution = 1 << (10 + shadowResolution);
     options->graphics.anisotropicFiltering = vars["anisofilter"].as<int>();
     options->graphics.drawDistance = static_cast<float>(vars["drawdist"].as<int>());
     options->graphics.guiScale = positiveFiniteScale(vars, "guiscale");

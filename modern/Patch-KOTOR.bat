@@ -17,7 +17,7 @@ if errorlevel 1 goto nops
 cls
 echo.
 echo   kotor-modern-patcher - Windows x64
-echo   github.com/dr-blitz
+echo   github.com/dr-blitz/kotor-modern
 echo.
 echo   Patches a retail Steam or GOG copy of Star Wars: Knights of the Old Republic 1 or 2
 echo   with the 64-bit modern engine. The original executable is backed up first and can be
@@ -71,6 +71,8 @@ set "GAMEPATH="
 set /p "GAMEPATH=Game folder: "
 set "PATHARG="
 if not defined GAMEPATH goto run
+set "GAMEPATH=%GAMEPATH:"=%"
+if "%GAMEPATH:~-1%"=="\" set "GAMEPATH=%GAMEPATH:~0,-1%"
 set PATHARG=-GamePath "%GAMEPATH%"
 
 :run

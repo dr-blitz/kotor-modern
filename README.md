@@ -1,4 +1,4 @@
-# kotor-engine
+# kotor-modern
 
 ![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
 ![Windows x64](https://img.shields.io/badge/platform-Windows%20x64-lightgrey)
@@ -9,7 +9,7 @@
 The Sith Lords*, with modern lighting, a widescreen interface and a one-click patcher for Steam and GOG installs.**
 
 The original games run on a 32-bit DirectX 8 engine from 2003. This project is a fork of
-[reone](https://github.com/modawan/reone), a from-source reimplementation of the Odyssey engine, modernised to run
+[reone](https://github.com/modawan/reone), a from-source reimplementation of the Odyssey engine, modernized to run
 as a native 64-bit Windows program: borderless widescreen with a usable HUD, a new HDR lighting pipeline, a
 live settings panel and a load-order mod manager. The patcher swaps the game's executable for this engine and
 keeps a hash-checked way back.
@@ -30,11 +30,11 @@ repository and open the file in a browser).
 
 | What to look at | Classic | Modern |
 |---|---|---|
-| **Sun shadows**: a ship's long, soft shadow across the paving | ![](docs/media/shadows-classic.jpg) | ![](docs/media/shadows-showcase.jpg) |
-| **Lightsaber light**: the blade lights the corridor around it | ![](docs/media/saber-classic.jpg) | ![](docs/media/saber-showcase.jpg) |
-| **Skin and faces**: subsurface scattering under low sun | ![](docs/media/face-classic.jpg) | ![](docs/media/face-showcase.jpg) |
-| **Surface relief**: parallax and detail on stone and metal | ![](docs/media/relief-classic.jpg) | ![](docs/media/relief-showcase.jpg) |
-| **Bounce light**: neon and lamps colour the cantina | ![](docs/media/bounce-classic.jpg) | ![](docs/media/bounce-showcase.jpg) |
+| **Sun shadows**: a ship's long, soft shadow across the paving | ![Classic sun shadows](docs/media/shadows-classic.jpg) | ![Modern soft sun shadows](docs/media/shadows-showcase.jpg) |
+| **Lightsaber light**: the blade lights the corridor around it | ![Classic corridor lighting](docs/media/saber-classic.jpg) | ![Modern lightsaber spill](docs/media/saber-showcase.jpg) |
+| **Skin and faces**: subsurface scattering under low sun | ![Classic face shading](docs/media/face-classic.jpg) | ![Modern subsurface face shading](docs/media/face-showcase.jpg) |
+| **Surface relief**: parallax and detail on stone and metal | ![Classic flat surfaces](docs/media/relief-classic.jpg) | ![Modern surface relief](docs/media/relief-showcase.jpg) |
+| **Bounce light**: neon and lamps color the cantina | ![Classic cantina lighting](docs/media/bounce-classic.jpg) | ![Modern colored bounce light](docs/media/bounce-showcase.jpg) |
 
 ## Features
 
@@ -60,7 +60,7 @@ repository and open the file in a browser).
 
 - **Mod manager:** mods live in their own folders and mount in a chosen order, without copying files into the
   game directory.
-- **Outfitter:** wear a cosmetic look over the armour you actually have; stats stay on the equipped item.
+- **Outfitter:** wear a cosmetic look over the armor you actually have; stats stay on the equipped item.
 - **Console:** the engine console with a command list, plus a Cheats tab whose buttons run registered commands.
 - **Crash reports:** an unhandled crash writes a minidump and a register summary to `crashes\` next to the
   executable.
@@ -72,21 +72,24 @@ See [docs/BUILDING.md](docs/BUILDING.md#optional-dlaa-build).
 
 ## Install (Windows 10/11 x64)
 
-1. Download `kotor-modern-patcher-win64.zip` from the [Releases](../../releases) page and extract it to a folder
+1. Download `kotor-modern-patcher-win64.zip` from the [Releases](https://github.com/dr-blitz/kotor-modern/releases) page and extract it to a folder
    you will keep. Optionally check it against the `.sha256` file beside it
    (`Get-FileHash .\kotor-modern-patcher-win64.zip -Algorithm SHA256`).
 2. Close the game, then double-click **`Patch-KOTOR.bat`** and choose **1**. It finds Steam and GOG installs of
    KOTOR 1 and 2 by itself; for another copy, type its folder (the one containing `chitin.key`).
 3. Start the game from Steam or GOG as usual. Press `F1` or `Insert` in game for the settings panel.
 
-**What it touches**, all inside the game folder: the original `swkotor.exe` (KOTOR 2: `swkotor2.exe`) is backed up
-to `_vanilla_backup\` with SHA-256 hashes and replaced by this engine under the same name; the engine's runtime
-DLLs, `shaderpack.erf` and a starting `reone.cfg` are added. Nothing else is modified, and every action is
-recorded in `_vanilla_backup\deploy.json`.
+**What it changes.** In the game folder, the original `swkotor.exe` (KOTOR 2: `swkotor2.exe`) is backed up to
+`_vanilla_backup\` with SHA-256 hashes and replaced by this engine under the same name. The engine's runtime DLLs,
+`shaderpack.erf` and a starting `reone.cfg` are added. Every deploy action is recorded in
+`_vanilla_backup\deploy.json`. On uninstall, the current `reone.cfg`, `mods.json` and `outfits.json` are preserved
+under `%LOCALAPPDATA%\kotor-modern\<gameId>`; data saved by older builds under `%LOCALAPPDATA%\kotor-engine`
+is reused.
 
 **Status and uninstall.** In `Patch-KOTOR.bat`: **2** reports whether the patch is deployed and intact, **3**
-restores the vanilla game (every backed-up file is hash-checked and every added file removed), **4** previews an
-install without writing anything. Uninstalling keeps your saved settings, and a later install reuses them.
+restores the vanilla game (backups are hash-checked and unchanged added files are removed; changed files are
+preserved and reported), **4** previews an install without writing anything. User settings, mod load order and
+outfits are retained for the next install.
 
 **Steam "Verify integrity of game files" / GOG "Verify/Repair"** puts the original executable back behind the
 patch's files. Run `Patch-KOTOR.bat` and choose **2**: it names that state and prints the repair command, or
@@ -108,13 +111,14 @@ Everything else uses the original game's bindings.
 
 - **The game still looks like the old engine, or there is no panel.** The store restored the original
   executable. Run `Patch-KOTOR.bat`, choose 2, and follow the repair line, or choose 1 again.
-- **A crash.** A dump and register summary land in `crashes\` next to the executable, and the engine writes an
-  `engine.log` there too. Please attach both to an issue.
+- **A crash.** A dump and register summary land in `crashes\` under the process working directory. Steam and GOG
+  start the game with the install folder as that directory; `engine.log` is written there too. Please attach both
+  to an issue.
 - **Wrong monitor or resolution.** Change the resolution on the panel's Display tab, or start with
   `--windowmode windowed`.
 - **Audio or movies.** The release carries OpenAL Soft and FFmpeg; no codec pack is needed.
 - **Something looks wrong after an update.** Restore the vanilla game (menu 3), let the store verify the files,
-  then install again. Nothing is kept outside `_vanilla_backup\`.
+  then install again. Your settings and user-created mod/outfit data remain under `%LOCALAPPDATA%\kotor-modern`.
 
 ## Status
 
@@ -131,15 +135,15 @@ Everything else uses the original game's bindings.
 - [Visual benchmark suite](docs/BENCHMARKS.md)
 - [KOTOR 2 notes](docs/KOTOR2.md)
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
-- [Third-party credits and licences](CREDITS.md), [authors](AUTHORS.md)
+- [Third-party credits and licenses](CREDITS.md), [authors](AUTHORS.md)
 - Engine options: [doc/engine-options.md](doc/engine-options.md); upstream developer notes in [doc/](doc/)
 
-## Credits and licence
+## Credits and license
 
 This is a fork of [reone](https://github.com/modawan/reone) (modawan), which continues
 [seedhartha/reone](https://github.com/seedhartha/reone); the Odyssey reimplementation underneath is their work
-and that of the other contributors in [AUTHORS.md](AUTHORS.md). The modernisation, the patcher, the settings
+and that of the other contributors in [AUTHORS.md](AUTHORS.md). The modernization, the patcher, the settings
 panel, the benchmark suite and the release tooling are by [dr-blitz](https://github.com/dr-blitz). Bundled and
-linked libraries keep their own licences, listed in [CREDITS.md](CREDITS.md).
+linked libraries keep their own licenses, listed in [CREDITS.md](CREDITS.md).
 
 Licensed under the **GNU GPL v3.0** ([COPYING](COPYING)). The source for every release is this repository.

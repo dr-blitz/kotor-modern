@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,41 @@ TEST(OptionsParser, reads_bloom_values_from_configuration_without_command_line_f
     EXPECT_TRUE(options->graphics.bloom);
     EXPECT_FLOAT_EQ(1.2f, options->graphics.bloomThreshold);
     EXPECT_FLOAT_EQ(0.4f, options->graphics.bloomIntensity);
+}
+
+TEST(OptionsParser, reads_hyphenated_bloom_values_from_configuration) {
+    TemporaryWorkingDirectory workingDirectory;
+    workingDirectory.writeConfig("bloom-threshold=1.2\nbloom-intensity=0.4\n");
+
+    const auto options = parseOptions({"engine"});
+
+    EXPECT_FLOAT_EQ(1.2f, options->graphics.bloomThreshold);
+    EXPECT_FLOAT_EQ(0.4f, options->graphics.bloomIntensity);
+}
+
+TEST(OptionsParser, help_returns_before_reading_the_configuration) {
+    TemporaryWorkingDirectory workingDirectory;
+    workingDirectory.writeConfig("invalid option syntax\n");
+
+    EXPECT_FALSE(parseOptions({"engine", "--help"}));
+    EXPECT_FALSE(parseOptions({"engine", "-h"}));
+}
+
+TEST(OptionsParser, reads_wheel_zoom_from_configuration) {
+    TemporaryWorkingDirectory workingDirectory;
+    workingDirectory.writeConfig("wheelzoom=1\n");
+
+    const auto options = parseOptions({"engine"});
+
+    ASSERT_TRUE(options);
+    EXPECT_TRUE(options->game.wheelZoom);
+}
+
+TEST(OptionsParser, rejects_shadow_resolutions_outside_the_supported_range) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    EXPECT_THROW(parseOptions({"engine", "--shadowres", "-2"}), std::invalid_argument);
+    EXPECT_THROW(parseOptions({"engine", "--shadowres", "5"}), std::invalid_argument);
 }
 
 TEST(OptionsParser, non_finite_bloom_values_use_safe_defaults_and_finite_values_clamp) {

@@ -510,11 +510,8 @@ void Engine::processEvents(bool &quit) {
             _game->queryExit();
             continue;
         }
-        if (imguiHandle(sdlEvent)) {
-            continue;
-        }
-        if (!_window->isAssociatedWith(sdlEvent)) {
-            imguiHandle(sdlEvent);
+        const bool imguiCaptured = imguiHandle(sdlEvent);
+        if (!_window->isAssociatedWith(sdlEvent) || imguiCaptured) {
             continue;
         }
         // While the window is out of focus the world waits. None of that time

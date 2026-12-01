@@ -69,6 +69,8 @@ const std::string kSaberLightKey {"saberlight"};
 const std::string kParallaxKey {"parallax"};
 const std::string kSubsurfaceKey {"subsurface"};
 const std::string kShadowResKey {"shadowres"};
+const std::string kParticlesKey {"particles"};
+const std::string kWheelZoomKey {"wheelzoom"};
 const std::string kVSyncKey {"vsync"};
 const std::string kWatermarkKey {"watermark"};
 const std::string kMaxFPSKey {"maxfps"};
@@ -588,6 +590,7 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kShadowsKey, options.shadows ? 1 : 0},
                                      {kSoftShadowsKey, options.softShadows ? 1 : 0},
                                      {kGrassKey, options.grass ? 1 : 0},
+                                     {kParticlesKey, options.particles ? 1 : 0},
                                      {kFXAAKey, options.fxaa ? 1 : 0},
                                      {kSharpenKey, options.sharpen ? 1 : 0},
                                      {kDlaaKey, options.dlaa ? 1 : 0},
@@ -607,7 +610,7 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kSaberLightKey, options.saberLight},
                                      {kParallaxKey, options.parallax},
                                      {kSubsurfaceKey, options.subsurface},
-                                     {kShadowResKey, std::clamp(static_cast<int>(std::log2(std::max(options.shadowResolution, 2))) - 10, -1, 8)},
+                                     {kShadowResKey, std::clamp(static_cast<int>(std::log2(std::max(options.shadowResolution, 2))) - 10, -1, 4)},
                                      {kVSyncKey, options.vsync ? 1 : 0},
                                      {kWatermarkKey, options.watermark ? 1 : 0},
                                      {kMaxFPSKey, std::clamp(options.maxFps, 0, 1000)},
@@ -618,6 +621,12 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kGUISafeHudKey, options.guiHudAtEdges ? 0 : 1},
                                      {kModernUiKey, options.modernUi ? 1 : 0},
                                  });
+    configuration.write(path);
+}
+
+void saveWheelZoomOption(const std::filesystem::path &path, bool enabled) {
+    auto configuration = ConfigurationFile::read(path);
+    configuration.set(kTopLevel, {{kWheelZoomKey, enabled ? 1 : 0}});
     configuration.write(path);
 }
 

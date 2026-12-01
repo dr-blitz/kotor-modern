@@ -1,5 +1,7 @@
 # Project authors
 
+This list is preserved from the upstream reone project. Fork-specific work is credited in [CREDITS.md](CREDITS.md).
+
 ## Current lead
 
 - modawan <modawan42@proton.me>

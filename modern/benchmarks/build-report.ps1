@@ -104,7 +104,7 @@ $part1 = @'
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>kotor-engine benchmark report</title>
+<title>kotor-modern benchmark report</title>
 <style>
 :root { color-scheme: dark }
 * { box-sizing: border-box }
@@ -133,12 +133,12 @@ td.num, th.num { text-align: right }
 .bad { color: #f0a0a0 } .good { color: #8fe3b0 }
 .note { color: #7c8798; font-size: 12px; margin: 8px 0 0; max-width: 110ch }
 footer { padding: 18px 24px 30px; color: #5f6a7a; font-size: 12px }
-#viewer { position: fixed; inset: 0; background: #000; display: none; z-index: 10; user-select: none; overflow: hidden }
+#viewer { position: fixed; inset: 0; background: #000; display: none; z-index: 10; user-select: none; overflow: hidden; touch-action: none }
 #viewer.open { display: block }
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform }
 #stage img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; -webkit-user-drag: none }
 #viewer.pixel #stage img { image-rendering: pixelated }
-#divider { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #e8c07d; box-shadow: 0 0 8px #000a; cursor: ew-resize }
+#divider { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #e8c07d; box-shadow: 0 0 8px #000a; cursor: ew-resize; touch-action: none }
 #divider::after { content: "\2194"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 34px; height: 34px; line-height: 32px; text-align: center; border-radius: 50%; background: #e8c07d; color: #111; font-size: 18px }
 #bar { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; background: linear-gradient(#000d, #0000); pointer-events: none }
 #bar > * { pointer-events: auto }
@@ -154,7 +154,7 @@ footer { padding: 18px 24px 30px; color: #5f6a7a; font-size: 12px }
 </head>
 <body>
 <header>
-  <h1>kotor-engine benchmark report</h1>
+  <h1>kotor-modern benchmark report</h1>
   <div class="meta" id="meta"></div>
 </header>
 <div id="gate"></div>
@@ -284,7 +284,9 @@ $part2 = @'
     else { tx = drag.tx + e.clientX - drag.x; ty = drag.ty + e.clientY - drag.y; }
     apply();
   });
-  viewer.addEventListener('pointerup', function () { drag = null; });
+  function clearDrag() { drag = null; }
+  viewer.addEventListener('pointerup', clearDrag);
+  viewer.addEventListener('pointercancel', clearDrag);
   window.addEventListener('resize', function () { if (viewer.classList.contains('open')) { fit(); apply(); } });
   imgR.addEventListener('load', function () {
     if (imgR.naturalWidth && (imgR.naturalWidth !== W || imgR.naturalHeight !== H)) { W = imgR.naturalWidth; H = imgR.naturalHeight; fit(); apply(); }

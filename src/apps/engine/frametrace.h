@@ -51,7 +51,6 @@ private:
     std::optional<std::chrono::steady_clock::time_point> _previous;
     std::ofstream _out;
     std::string _events;
-    std::size_t _flushed {0}; // bytes of _events already in the file, before the footer
     int _frames {0}; // frames with a duration, which is those before the last presented one
     int _sinceFlush {0};
 };

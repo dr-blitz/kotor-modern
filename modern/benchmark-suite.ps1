@@ -84,6 +84,7 @@ param(
     [switch]$SkipReport
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'steam-libraries.ps1')
 
 # The showcase look as flag/value pairs, in command-line order. The A/B profiles are generated from it.
 $showcaseFlags = [ordered]@{
@@ -137,22 +138,6 @@ function Test-GameFolder([string]$Path) {
     $waves = Test-Path -LiteralPath (Join-Path $Path 'streamwaves')
     $voice = Test-Path -LiteralPath (Join-Path $Path 'streamvoice')
     return ($waves -xor $voice)
-}
-
-function Get-SteamRoots {
-    $roots = New-Object Collections.Generic.List[string]
-    foreach ($steam in @("${env:ProgramFiles(x86)}\Steam", "$env:ProgramFiles\Steam")) {
-        if ($steam -and (Test-Path -LiteralPath $steam) -and -not $roots.Contains($steam)) { $roots.Add($steam) }
-    }
-    foreach ($root in @($roots)) {
-        $vdf = Join-Path $root 'steamapps\libraryfolders.vdf'
-        if (-not (Test-Path -LiteralPath $vdf)) { continue }
-        foreach ($match in [regex]::Matches((Get-Content -LiteralPath $vdf -Raw), '"path"\s+"([^"]+)"')) {
-            $library = $match.Groups[1].Value -replace '\\\\', '\'
-            if ((Test-Path -LiteralPath $library) -and -not $roots.Contains($library)) { $roots.Add($library) }
-        }
-    }
-    $roots
 }
 
 function Get-GogPaths {

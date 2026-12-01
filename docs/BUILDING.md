@@ -44,8 +44,8 @@ Everything below is free. Run the commands in a normal (not elevated, unless the
 4. **The source:**
 
    ```powershell
-   git clone https://github.com/dr-blitz/kotor-modern kotor-engine
-   cd kotor-engine
+   git clone https://github.com/dr-blitz/kotor-modern kotor-modern
+   cd kotor-modern
    ```
 
 ## 2. How the build script finds things
@@ -113,7 +113,7 @@ that the game folder was not modified.
 ```
 
 This writes `modern\dist\kotor-modern-patcher-win64.zip` and its `.sha256`: the engine, the DLLs,
-`shaderpack.erf`, `Patch-KOTOR.bat`, the patcher, the licence and a short README. It then extracts the zip and
+`shaderpack.erf`, `Patch-KOTOR.bat`, the patcher, the license and a short README. It then extracts the zip and
 checks every hash and that the extracted patcher runs. It needs the `build-x64` output from step 3.
 
 ## Optional DLAA build
@@ -121,7 +121,7 @@ checks every hash and that the extracted patcher runs. It needs the `build-x64` 
 DLAA is off unless you build it in. NVIDIA's Streamline SDK is not part of this repository and its runtime DLLs
 are never committed or distributed with a release.
 
-1. Download the Streamline SDK from NVIDIA and accept its licence. Note the folder that contains `include\`.
+1. Download the Streamline SDK from NVIDIA and accept its license. Note the folder that contains `include\`.
 2. Build with the SDK headers: `.\modern\build-x64.ps1 -StreamlineSdk C:\path\to\streamline` (output in
    `build-x64-dlss\`).
 3. To use it you need an RTX graphics card. Copy NVIDIA's runtime DLLs (`sl.interposer.dll`, `sl.common.dll`,

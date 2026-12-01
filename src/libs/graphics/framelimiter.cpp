@@ -60,6 +60,9 @@ void FrameLimiter::setMaxFps(int fps) {
     // Without 1 ms timer resolution sleep_for rounds up to the 15.6 ms tick.
     if (fps > 0 && !_timerRaised) {
         _timerRaised = timeBeginPeriod(1) == TIMERR_NOERROR;
+    } else if (fps == 0 && _timerRaised) {
+        timeEndPeriod(1);
+        _timerRaised = false;
     }
 #endif
 }

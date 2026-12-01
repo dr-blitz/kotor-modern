@@ -7219,6 +7219,7 @@ void Game::saveMouseOptions() const {
 
 void Game::saveCameraOptions() const {
     _options.game.camera.save(_options.game.configurationPath);
+    saveWheelZoomOption(_options.game.configurationPath, _options.game.wheelZoom);
 }
 
 void Game::saveGameplayOptions() const {

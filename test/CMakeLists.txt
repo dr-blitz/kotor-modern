@@ -253,9 +253,14 @@ add_test(NAME UnitTests COMMAND tests)
 # Dependency-free subset for a quick check of the modern-branch logic without the whole suite.
 option(REONE_MODERN_TESTS "build the small modern_tests executable" OFF)
 if(REONE_MODERN_TESTS)
+    if(MSVC)
+        set(MODERN_PCH_OPTIONS /FI${CMAKE_SOURCE_DIR}/src/pch.h)
+    else()
+        set(MODERN_PCH_OPTIONS -include ${CMAKE_SOURCE_DIR}/src/pch.h)
+    endif()
     if(WIN32)
         add_executable(crash_probe ${TESTS_SOURCE_DIR}/crash/probe.cpp)
-        target_compile_options(crash_probe PRIVATE /FI${CMAKE_SOURCE_DIR}/src/pch.h)
+        target_compile_options(crash_probe PRIVATE ${MODERN_PCH_OPTIONS})
         target_link_libraries(crash_probe PRIVATE system)
         set_target_properties(crash_probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
     endif()
@@ -273,6 +278,7 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/scene/pbrpostprocessing.cpp
         ${TESTS_SOURCE_DIR}/game/options.cpp
         ${TESTS_SOURCE_DIR}/apps/engine/optionsparser.cpp
+        ${TESTS_SOURCE_DIR}/apps/engine/frametrace.cpp
         ${TESTS_SOURCE_DIR}/gui/layout.cpp
         ${TESTS_SOURCE_DIR}/game/camera_feel.cpp
         ${TESTS_SOURCE_DIR}/game/outfit.cpp
@@ -281,6 +287,7 @@ if(REONE_MODERN_TESTS)
         ${CMAKE_SOURCE_DIR}/src/libs/game/outfit.cpp
         ${CMAKE_SOURCE_DIR}/src/libs/game/menupresentation.cpp
         ${CMAKE_SOURCE_DIR}/src/apps/engine/optionsparser.cpp
+        ${CMAKE_SOURCE_DIR}/src/apps/engine/frametrace.cpp
         ${CMAKE_SOURCE_DIR}/src/libs/graphics/framelimiter.cpp
         ${CMAKE_SOURCE_DIR}/src/libs/resource/modsettings.cpp)
     if(WIN32)
@@ -289,6 +296,6 @@ if(REONE_MODERN_TESTS)
     set_target_properties(modern_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
     target_include_directories(modern_tests PRIVATE ${REONE_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/src/apps/engine)
     # outfit.cpp is normally compiled under src/pch.h. This target has no PCH.
-    target_compile_options(modern_tests PRIVATE /FI${CMAKE_SOURCE_DIR}/src/pch.h)
+    target_compile_options(modern_tests PRIVATE ${MODERN_PCH_OPTIONS})
     target_link_libraries(modern_tests PRIVATE GTest::gtest_main ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} $<$<BOOL:${WIN32}>:winmm>)
 endif()

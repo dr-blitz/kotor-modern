@@ -187,6 +187,21 @@ TEST(ModSettings, loadOfMissingOrMalformedFileIsEmpty) {
     EXPECT_TRUE(s.mods.empty());
 }
 
+TEST(ModSettings, rejectsFilesLargerThanTheSettingsLimit) {
+    TempDir dir;
+    const fs::path file = dir.path() / "large.json";
+    std::ofstream out(file, std::ios::binary);
+    out.seekp(16 * 1024 * 1024);
+    out.put('x');
+    ASSERT_TRUE(out.good());
+    out.close();
+    ASSERT_GT(fs::file_size(file), 16u * 1024u * 1024u);
+
+    ModSettings s = settings({{"Stale", true, 0}});
+    EXPECT_FALSE(loadModSettings(file, s));
+    EXPECT_TRUE(s.mods.empty());
+}
+
 TEST(ModSettings, loadSkipsEntriesThatArentPlainFolderNames) {
     TempDir dir;
     const fs::path file = dir.path() / "mods.json";

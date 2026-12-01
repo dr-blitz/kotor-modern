@@ -11,7 +11,8 @@
   A deploy backs the original executable and every file it replaces up into _vanilla_backup\ (SHA-256 checked),
   writes the built engine as swkotor.exe (KOTOR 2: swkotor2.exe) with its runtime DLLs and shaderpack.erf,
   writes a modern reone.cfg (borderless at the desktop resolution unless told otherwise), and records all of
-  it in _vanilla_backup\deploy.json, so -Uninstall can put the install back exactly.
+  it in _vanilla_backup\deploy.json. Uninstall preserves reone.cfg, mods.json and outfits.json under
+  %LOCALAPPDATA%\kotor-modern\<gameId> and the next deploy restores them.
 
   -Uninstall restores every backed-up file after checking its hash and removes the files the deployer created.
   -Status only reads: it reports whether the engine is deployed, whether every deployed file and backup still
@@ -94,6 +95,7 @@ param(
     [switch]$KeepBackup
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'steam-libraries.ps1')
 
 $repo = Split-Path -Parent $PSScriptRoot
 # A release zip unpacks this script next to engine.exe; the dev tree keeps the binaries under build-x64\bin.
@@ -110,6 +112,7 @@ $manifestName = 'deploy.json'
 # Files the engine writes at run time; the uninstaller removes them again.
 # reone.cfg is here because the settings panel rewrites it; a backed-up original is still restored instead.
 $runtimeOutputs = @('engine.log', 'imgui.ini', 'mods.json', 'outfits.json', 'crashes', 'reone.cfg')
+$preservedRuntimeData = @('reone.cfg', 'mods.json', 'outfits.json')
 $script:actions = 0
 $script:statusCode = 0
 
@@ -163,22 +166,6 @@ function Test-GameFolder([string]$Path, [string]$Which) {
     return ($voice -and -not $waves)
 }
 
-function Get-SteamRoots {
-    $roots = New-Object Collections.Generic.List[string]
-    foreach ($steam in @("${env:ProgramFiles(x86)}\Steam", "$env:ProgramFiles\Steam")) {
-        if ($steam -and (Test-Path -LiteralPath $steam) -and -not $roots.Contains($steam)) { $roots.Add($steam) }
-    }
-    foreach ($root in @($roots)) {
-        $vdf = Join-Path $root 'steamapps\libraryfolders.vdf'
-        if (-not (Test-Path -LiteralPath $vdf)) { continue }
-        foreach ($match in [regex]::Matches((Get-Content -LiteralPath $vdf -Raw), '"path"\s+"([^"]+)"')) {
-            $library = $match.Groups[1].Value -replace '\\\\', '\'
-            if ((Test-Path -LiteralPath $library) -and -not $roots.Contains($library)) { $roots.Add($library) }
-        }
-    }
-    $roots
-}
-
 function Get-GogFolders {
     # GOG registers a game folder under a per-game key, and the folder name is localised, so the folder is
     # tested rather than matched by name. The usual GOG Games folders are scanned as well.
@@ -227,16 +214,30 @@ function Get-GameCandidates([string[]]$Ids) {
 }
 
 function Get-DesktopResolution {
+    $video = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
+        Where-Object { $_.CurrentHorizontalResolution -and $_.CurrentVerticalResolution } |
+        Select-Object -First 1
+    if ($video) { return "$($video.CurrentHorizontalResolution)x$($video.CurrentVerticalResolution)" }
+
     try {
+        if (-not ('KotorModernDpi' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class KotorModernDpi {
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDPIAware();
+}
+'@
+        }
+        [void][KotorModernDpi]::SetProcessDPIAware()
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
         $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-        return "$($bounds.Width)x$($bounds.Height)"
+        if ($bounds.Width -gt 0 -and $bounds.Height -gt 0) { return "$($bounds.Width)x$($bounds.Height)" }
     } catch {
-        $video = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
-            Where-Object { $_.CurrentHorizontalResolution } | Select-Object -First 1
-        if ($video) { return "$($video.CurrentHorizontalResolution)x$($video.CurrentVerticalResolution)" }
-        return '1920x1080'
+        Write-Warning ("Could not query desktop resolution: {0}" -f $_.Exception.Message)
     }
+    Write-Warning 'Falling back to 1920x1080 for the borderless resolution.'
+    return '1920x1080'
 }
 
 function Get-DeployResolution {
@@ -264,8 +265,11 @@ function Assert-X64([string]$Path) {
 }
 
 function Assert-NotRunning([string]$Folder) {
+    $prefix = [IO.Path]::GetFullPath($Folder).TrimEnd('\') + '\'
     $busy = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and $_.Path.StartsWith($Folder, 'OrdinalIgnoreCase') } catch { $false }
+        try {
+            $_.Path -and [IO.Path]::GetFullPath($_.Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+        } catch { $false }
     }
     if ($busy) { throw ('Close the game first: ' + (($busy | ForEach-Object { $_.ProcessName }) -join ', ')) }
 }
@@ -384,8 +388,14 @@ function Invoke-Deploy {
         foreach ($found in $entry) { $found.DeployedSha256 = $hash }
         Save-Manifest $manifestPath $manifest
     }
+    foreach ($name in @('mods.json', 'outfits.json')) {
+        $savedData = Get-SavedDataSource $game.Id $name
+        if (-not (Test-Path -LiteralPath $savedData -PathType Leaf)) { continue }
+        Write-Step 'Write' $name "your saved data from $savedData"
+        if (-not $DryRun) { $null = Copy-Verified $savedData (Join-Path $root $name) }
+    }
     # Settings saved in game survive a redeploy, unless the window was asked for on this command line.
-    $savedConfig = Get-SavedConfigPath $game.Id
+    $savedConfig = Get-SavedDataSource $game.Id 'reone.cfg'
     $useSaved = (Test-Path -LiteralPath $savedConfig) -and -not ($PSBoundParameters.ContainsKey('WindowMode') -or $PSBoundParameters.ContainsKey('Resolution'))
     if ($useSaved) {
         Write-Step 'Write' $configName "your saved settings from $savedConfig"
@@ -394,7 +404,7 @@ function Invoke-Deploy {
     }
     if (-not $DryRun) {
         if ($useSaved) {
-            Copy-Item -LiteralPath $savedConfig -Destination $configTarget -Force
+            $null = Copy-Verified $savedConfig $configTarget
         } else {
             Set-Content -LiteralPath $configTarget -Value $configText -Encoding ascii
         }
@@ -532,8 +542,17 @@ function Find-Deployment {
     return $null
 }
 
-function Get-SavedConfigPath([string]$Id) {
-    Join-Path $env:LOCALAPPDATA "kotor-engine\$Id\reone.cfg"
+function Get-SavedDataPath([string]$Id, [string]$Name) {
+    Join-Path $env:LOCALAPPDATA "kotor-modern\$Id\$Name"
+}
+
+function Get-SavedDataSource([string]$Id, [string]$Name) {
+    $saved = Get-SavedDataPath $Id $Name
+    if (Test-Path -LiteralPath $saved -PathType Leaf) { return $saved }
+    # Preserve user data saved by older builds before the folder was renamed.
+    $legacy = Join-Path $env:LOCALAPPDATA "kotor-engine\$Id\$Name"
+    if (Test-Path -LiteralPath $legacy -PathType Leaf) { return $legacy }
+    return $saved
 }
 
 function Invoke-Uninstall {
@@ -554,6 +573,22 @@ function Invoke-Uninstall {
     $restored = @($manifest.files | ForEach-Object { $_.Path })
     $kept = 0
 
+    foreach ($name in $preservedRuntimeData) {
+        $target = Join-Path $root $name
+        if (Test-Path -LiteralPath $target -PathType Container) {
+            throw "Cannot preserve runtime data because $target is a directory."
+        }
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { continue }
+        $entry = @($manifest.files) + @($manifest.created) |
+            Where-Object { $_.Path -eq $name } | Select-Object -First 1
+        $currentHash = Get-Sha256 $target
+        if ($name -eq 'reone.cfg' -and $entry -and $entry.DeployedSha256 -and
+            $currentHash -eq $entry.DeployedSha256) { continue }
+        $savedPath = Get-SavedDataPath $manifest.gameId $name
+        Write-Step 'Keep' $name "current data to $savedPath"
+        if (-not $DryRun) { $null = Copy-Verified $target $savedPath }
+    }
+
     # --- restore every replaced file from its verified backup
     foreach ($entry in @($manifest.files)) {
         $target = Join-Path $root $entry.Path
@@ -562,23 +597,20 @@ function Invoke-Uninstall {
         if (-not $DryRun) { Assert-Sha256 $backup $entry.OriginalSha256 "backup of $($entry.Path)" }
         $current = Get-Sha256 $target
         if ($current -and $entry.DeployedSha256 -and $current -ne $entry.DeployedSha256) {
-            Write-Warning "$($entry.Path) changed since the deploy (a saved setting or a log); the backup still wins"
+            $note = if ($preservedRuntimeData -contains $entry.Path) {
+                'current settings were saved under LOCALAPPDATA; the original is restored here'
+            } else {
+                'the original backup is restored here'
+            }
+            Write-Warning "$($entry.Path) changed since the deploy; $note"
         }
         Write-Step 'Restore' $entry.Path "from $backupDirName\$relative"
         if (-not $DryRun) { $null = Copy-Verified $backup $target }
     }
 
-    # --- keep settings saved in game for the next deploy (the install itself goes back to vanilla)
-    $configEntry = @($manifest.created) | Where-Object { $_.Path -eq 'reone.cfg' } | Select-Object -First 1
-    $configNow = Join-Path $root 'reone.cfg'
-    if ($configEntry -and (Test-Path -LiteralPath $configNow) -and (Get-Sha256 $configNow) -ne $configEntry.DeployedSha256) {
-        $savedConfig = Get-SavedConfigPath $manifest.gameId
-        Write-Step 'Keep' 'reone.cfg' "your saved settings, to $savedConfig"
-        if (-not $DryRun) { $null = Copy-Verified $configNow $savedConfig }
-    }
-
     # --- delete what the deployer created, unless the file has changed under it
     foreach ($entry in @($manifest.created)) {
+        if ($runtimeOutputs -contains $entry.Path) { continue }
         $target = Join-Path $root $entry.Path
         if (-not (Test-Path -LiteralPath $target)) { Write-Step 'Gone' $entry.Path 'already absent'; continue }
         $current = Get-Sha256 $target
@@ -623,7 +655,7 @@ function Get-ModernConfig([int]$Width, [int]$Height) {
     # take anyway are named here; everything else stays at its default until the settings panel (F1) writes it. The file is ASCII so the parser never meets a BOM.
     $mode = @{ windowed = 0; borderless = 1; fullscreen = 2 }[$WindowMode]
     @(
-        '# kotor-engine modern configuration, written by modern/install-steam-patcher.ps1'
+        '# kotor-modern configuration, written by modern/install-steam-patcher.ps1'
         '# The engine reads reone.cfg from its working directory, which the store sets to this folder.'
         "width=$Width"
         "height=$Height"

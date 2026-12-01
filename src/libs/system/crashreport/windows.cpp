@@ -19,6 +19,7 @@
 #include <csignal>
 #include <cstdint>
 #include <exception>
+#include <new>
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -187,7 +188,7 @@ static const char *describeExceptionCode(DWORD code) {
 
 // Dumps land in crashes\ under the process working directory. The launch
 // scripts use modern\run\<name> as that directory.
-static void writeCrashDump(EXCEPTION_POINTERS *info) {
+static void writeCrashDump(EXCEPTION_POINTERS *info, DWORD threadId) {
     CreateDirectoryA("crashes", nullptr);
     SYSTEMTIME now {};
     GetSystemTime(&now);
@@ -202,7 +203,7 @@ static void writeCrashDump(EXCEPTION_POINTERS *info) {
     HANDLE file = CreateFileA(dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file != INVALID_HANDLE_VALUE) {
         MINIDUMP_EXCEPTION_INFORMATION exception {};
-        exception.ThreadId = GetCurrentThreadId();
+        exception.ThreadId = threadId;
         exception.ExceptionPointers = info;
         exception.ClientPointers = FALSE;
         MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, &exception, nullptr, nullptr);
@@ -222,6 +223,7 @@ static void writeCrashDump(EXCEPTION_POINTERS *info) {
     DWORD written = 0;
     WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
     if (context) {
+#if defined(_M_X64)
         length = wsprintfA(line, "rip=%p rsp=%p rbp=%p rax=%p rbx=%p rcx=%p rdx=%p rsi=%p rdi=%p\r\n",
                             reinterpret_cast<void *>(context->Rip), reinterpret_cast<void *>(context->Rsp),
                             reinterpret_cast<void *>(context->Rbp), reinterpret_cast<void *>(context->Rax),
@@ -229,15 +231,57 @@ static void writeCrashDump(EXCEPTION_POINTERS *info) {
                             reinterpret_cast<void *>(context->Rdx), reinterpret_cast<void *>(context->Rsi),
                             reinterpret_cast<void *>(context->Rdi));
         WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
+#endif
     }
     CloseHandle(log);
 }
 
-// First-chance exceptions include C++ throws the program catches. The handler
-// does not dump those; the unhandled filter does, then lets Windows continue
-// its own reporting.
-static LONG CALLBACK onVectoredException(EXCEPTION_POINTERS *) {
-    return EXCEPTION_CONTINUE_SEARCH;
+struct CrashDumpWork {
+    DWORD threadId {};
+    EXCEPTION_POINTERS pointers {};
+    EXCEPTION_RECORD record {};
+    CONTEXT context {};
+};
+
+static DWORD WINAPI writeCrashDumpOnHelperThread(void *parameter) {
+    auto *work = static_cast<CrashDumpWork *>(parameter);
+    writeCrashDump(&work->pointers, work->threadId);
+    delete work;
+    return 0;
+}
+
+static void writeCrashDumpFromHelperThread(EXCEPTION_POINTERS *info) {
+    auto *work = new (std::nothrow) CrashDumpWork {};
+    if (!work) {
+        writeCrashDump(info, GetCurrentThreadId());
+        return;
+    }
+    work->threadId = GetCurrentThreadId();
+    if (info) {
+        if (info->ExceptionRecord) {
+            work->record = *info->ExceptionRecord;
+            work->pointers.ExceptionRecord = &work->record;
+        }
+        if (info->ContextRecord) {
+            work->context = *info->ContextRecord;
+            work->pointers.ContextRecord = &work->context;
+        }
+    }
+    HANDLE thread = CreateThread(nullptr, 0, writeCrashDumpOnHelperThread, work, 0, nullptr);
+    if (!thread) {
+        delete work;
+        writeCrashDump(info, GetCurrentThreadId());
+        return;
+    }
+    const DWORD wait = WaitForSingleObject(thread, 10000);
+    CloseHandle(thread);
+    if (wait == WAIT_TIMEOUT) {
+        constexpr char message[] = "Crash dump worker exceeded its 10 second deadline.\r\n";
+        writeToSink(message, sizeof(message) - 1);
+    } else if (wait == WAIT_FAILED) {
+        constexpr char message[] = "Could not wait for the crash dump worker.\r\n";
+        writeToSink(message, sizeof(message) - 1);
+    }
 }
 
 // Both C runtimes turn only a main-thread access violation into SIGSEGV, and
@@ -276,7 +320,7 @@ static LONG WINAPI onUnhandledException(EXCEPTION_POINTERS *info) {
     case Claim::Again:
         return EXCEPTION_CONTINUE_SEARCH;
     case Claim::First:
-        writeCrashDump(info);
+        writeCrashDumpFromHelperThread(info);
         break;
     }
     FixedLine what;
@@ -297,7 +341,6 @@ void installHandlers() {
     g_framesReady = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     // MSVC's runtime filter turns C++ exceptions into std::terminate, and
     // MinGW's turns crashes into the signals no longer handled here.
-    AddVectoredExceptionHandler(1, onVectoredException);
     g_runtimeFilter = SetUnhandledExceptionFilter(onUnhandledException);
     // Windows raises crashes as structured exceptions, which the filter
     // reports, so abort is its only fatal signal. Installing fails only for an

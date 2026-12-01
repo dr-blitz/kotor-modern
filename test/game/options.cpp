@@ -64,6 +64,7 @@ TEST(OptionsConfiguration, every_options_page_round_trips_without_losing_another
     graphics.shadows = false;
     graphics.softShadows = false;
     graphics.grass = false;
+    graphics.particles = false;
     graphics.fxaa = false;
     graphics.bloom = true;
     graphics.bloomThreshold = 1.2f;
@@ -104,11 +105,23 @@ TEST(OptionsConfiguration, every_options_page_round_trips_without_losing_another
     EXPECT_NE(std::string::npos, content.find("value=42"));
     for (const auto &line : {
              "musicvol=11", "voicevol=22", "soundvol=33", "movievol=44", "forcesoftware=1",
-             "shadows=0", "softshadows=0", "grass=0", "fxaa=0", "vsync=0",
+             "shadows=0", "softshadows=0", "grass=0", "particles=0", "fxaa=0", "vsync=0",
              "bloom=1", "bloom_threshold=1.2", "bloom_intensity=0.4",
              "width=1920", "height=1080", "refresh=75", "texquality=2", "anisofilter=4", "guiscale=0.75"}) {
         EXPECT_NE(std::string::npos, content.find(line)) << line;
     }
+}
+
+TEST(OptionsConfiguration, wheel_zoom_is_saved_without_replacing_other_options) {
+    TemporaryConfiguration configuration;
+    configuration.write("# retained\nwidth=1920\n");
+
+    saveWheelZoomOption(configuration.path, true);
+
+    const auto content = configuration.read();
+    EXPECT_NE(std::string::npos, content.find("# retained"));
+    EXPECT_NE(std::string::npos, content.find("width=1920"));
+    EXPECT_NE(std::string::npos, content.find("wheelzoom=1"));
 }
 
 TEST(OptionsConfiguration, the_game_completed_record_round_trips_without_losing_another_key) {

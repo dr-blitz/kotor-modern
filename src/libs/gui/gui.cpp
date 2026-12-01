@@ -137,18 +137,17 @@ void GUI::positionRelativeToCenter(Control &control) {
     // for.
     const float sx = _layout.scaleX;
     const float sy = _layout.scaleY;
-    const int rightEdge = _options.guiHudAtEdges ? _options.width : _layout.left + _layout.width;
-    const int bottomEdge = _options.guiHudAtEdges ? _options.height : _layout.top + _layout.height;
+    const gui::HudEdges edges = gui::hudEdges(_layout, _options.guiHudAtEdges, _options.width, _options.height);
     Control::Extent extent(control.authoredExtent());
     bool anchorRight = extent.left >= 0.5f * _resolutionX;
     bool anchorBottom = extent.top >= 0.5f * _resolutionY;
-    int left = static_cast<int>(std::lround(extent.left * sx));
-    int top = static_cast<int>(std::lround(extent.top * sy));
+    int left = edges.left + static_cast<int>(std::lround(extent.left * sx));
+    int top = edges.top + static_cast<int>(std::lround(extent.top * sy));
     if (anchorRight) {
-        left = rightEdge - static_cast<int>(std::lround((_resolutionX - extent.left) * sx));
+        left = edges.right - static_cast<int>(std::lround((_resolutionX - extent.left) * sx));
     }
     if (anchorBottom) {
-        top = bottomEdge - static_cast<int>(std::lround((_resolutionY - extent.top) * sy));
+        top = edges.bottom - static_cast<int>(std::lround((_resolutionY - extent.top) * sy));
     }
     extent.left = left;
     extent.top = top;

@@ -78,7 +78,7 @@ report read:
 | Script | Module | Shows |
 |---|---|---|
 | `01-outdoor-sun-shadows` | `danm13` | a landed ship's long evening shadow over the paving, soft penumbra, a companion's contact shadow |
-| `02-dark-saber` | `tar_m03aa` | a lit lightsaber as a coloured point light in a dark corridor |
+| `02-dark-saber` | `tar_m03aa` | a lit lightsaber as a colored point light in a dark corridor |
 | `03-face-closeup` | `danm14aa` | face close-ups against the low sun: skin subsurface scattering |
 | `04-surface-relief` | `danm13` | paving and wall panels at grazing angles: parallax and detail normals |
 | `05-colour-bounce` | `tar_m02ae` | bounce light from the cantina's ceiling lamp, neon signs and glow strips |

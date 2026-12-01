@@ -82,6 +82,7 @@ add_compile_definitions(GLM_ENABLE_EXPERIMENTAL)
 
 if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+    add_compile_options(/utf-8)
 endif()
 
 if(NOT MSVC)

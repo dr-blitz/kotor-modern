@@ -15,7 +15,7 @@ something injected into a DirectX 8 binary.
   4:3-authored interface usable on a 16:9 or 21:9 screen. Fullscreen, borderless or windowed, changed live.
 - **Re-rendered lighting.** HDR pipeline with tonemapping, PBR materials, screen-space global illumination,
   PCSS soft shadows and bloom, with classic rendering as a one-switch fallback.
-- **SWTOR-style Outfitter.** Wear any look over the armour you actually have. Stats stay on the equipped item;
+- **SWTOR-style Outfitter.** Wear any look over the armor you actually have. Stats stay on the equipped item;
   the outfit is saved per character in `outfits.json`.
 - **Mod manager.** Mods live in their own folders and mount in a chosen order, without copying files into the
   game directory. Collisions are listed before they bite.

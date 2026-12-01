@@ -19,6 +19,7 @@
 #include "reone/resource/modsettings.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
 #include <set>
 #include <system_error>
@@ -32,6 +33,7 @@ namespace resource {
 namespace {
 
 namespace fs = std::filesystem;
+constexpr std::uintmax_t kMaxModSettingsSize = 16u * 1024u * 1024u;
 
 /// Highest priority is one less than the number of entries; the array itself
 /// stays highest first, which is also the order the panel shows.
@@ -172,7 +174,7 @@ bool loadModSettings(const fs::path &file, ModSettings &settings) {
     settings.mods.clear();
     std::error_code error;
     const auto size = fs::file_size(file, error);
-    if (error) {
+    if (error || size > kMaxModSettingsSize) {
         return false;
     }
     std::ifstream in(file, std::ios::binary);

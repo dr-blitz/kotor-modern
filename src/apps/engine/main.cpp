@@ -49,6 +49,9 @@ int main(int argc, char **argv) {
         std::cerr << "Error parsing options: " << ex.what() << std::endl;
         return 1;
     }
+    if (!options) {
+        return 0;
+    }
     try {
         Logger::instance.init(options->logging.severity, options->logging.channels, kLogFilename);
         installCrashReport(Logger::instance);

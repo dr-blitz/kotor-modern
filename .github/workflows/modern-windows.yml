@@ -1,4 +1,4 @@
-# x64 Windows build and quick tests. Uses the Visual Studio, CMake, Ninja and vcpkg that the runner provides.
+# Build and test the Windows x64 engine on a standard GitHub-hosted runner.
 name: modern-windows
 
 on:
@@ -7,23 +7,50 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/modern-windows.yml'
+      - 'cmake/**'
+      - 'extern/**'
+      - 'glsl/**'
+      - 'include/**'
       - 'modern/**'
       - 'src/**'
-      - 'include/**'
       - 'test/**'
       - 'CMakeLists.txt'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/modern-windows.yml'
+      - 'cmake/**'
+      - 'extern/**'
+      - 'glsl/**'
+      - 'include/**'
+      - 'modern/**'
+      - 'src/**'
+      - 'test/**'
+      - 'CMakeLists.txt'
+
+permissions:
+  contents: read
 
 jobs:
   modern-tests:
     runs-on: windows-latest
+    env:
+      VCPKG_ROOT: C:/vcpkg
     steps:
-      - uses: actions/checkout@v4
-      - name: MSVC x64
-        uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache vcpkg binary packages
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          arch: x64
+          path: ${{ runner.temp }}/vcpkg-binary-cache
+          key: vcpkg-windows-${{ hashFiles('modern/build-x64.ps1', 'modern/triplets/**') }}
+          restore-keys: vcpkg-windows-
       - name: Build and run modern_tests
         shell: pwsh
         env:
-          VCPKG_ROOT: C:/vcpkg
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg-binary-cache
         run: ./modern/build-x64.ps1 -Tests
+      - name: Build engine and shaderpack
+        shell: pwsh
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg-binary-cache
+        run: ./modern/build-x64.ps1

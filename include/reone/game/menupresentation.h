@@ -131,6 +131,8 @@ void saveSoundOptions(const std::filesystem::path &path, const audio::AudioOptio
  * every other line.
  */
 void saveGraphicsOptions(const std::filesystem::path &path, const graphics::GraphicsOptions &options);
+/** Write the mouse-wheel camera zoom switch into the top-level configuration. */
+void saveWheelZoomOption(const std::filesystem::path &path, bool enabled);
 
 /**
  * The graphics options the game takes only as it starts: the display mode, the
