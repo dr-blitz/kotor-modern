@@ -133,7 +133,7 @@ try {
             "-DCMAKE_MAKE_PROGRAM=$ninjaExe" `
             "-DCMAKE_C_COMPILER=$cl" "-DCMAKE_CXX_COMPILER=$cl" `
             "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot\scripts\buildsystems\vcpkg.cmake" `
-            "-DVCPKG_TARGET_TRIPLET=$triplet" "-DVCPKG_OVERLAY_TRIPLETS=$overlay" `
+            "-DVCPKG_TARGET_TRIPLET=$triplet" `
             "-DREONE_STREAMLINE_SDK=$StreamlineSdk" "-DBUILD_TESTS=$testsFlag" "-DREONE_MODERN_TESTS=$testsFlag" -DBUILD_LAUNCHER=OFF -DBUILD_TOOLKIT=OFF `
             -DBUILD_DATAMINER=OFF -DBUILD_GFF2JSON=OFF -DBUILD_UNERF=OFF -DBUILD_NCSRUN=OFF `
             "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" 2>&1 | Tee-Object -FilePath (Join-Path $logDir 'configure.log')
