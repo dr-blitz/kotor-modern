@@ -460,6 +460,8 @@ function Invoke-Status {
         }
     }
     foreach ($entry in $created) {
+        # The engine rewrites its own outputs (reone.cfg holds the player's saved settings): not damage.
+        if ($runtimeOutputs -contains $entry.Path) { continue }
         $target = Join-Path $root $entry.Path
         if (-not (Test-Path -LiteralPath $target)) { $missing.Add($entry.Path); continue }
         if ((Get-Sha256 $target) -ne $entry.DeployedSha256) { $altered.Add($entry.Path) }
