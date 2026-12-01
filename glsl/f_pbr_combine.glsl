@@ -229,7 +229,13 @@ void main() {
 
 #ifdef R_LIGHTING_MODERN
     // Linear HDR radiance; the tone-mapping pass encodes it. Fog is blended in linear space too.
-    vec3 color = (ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission)) * albedo;
+    vec3 diffuseLight = ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission);
+    // Surfaces without a lightmap (characters, the menus' model previews) are lit by an ambient authored for the
+    // classic clamp; unclamped, ambient plus key light washes them out. Baked light keeps its HDR range.
+    if (!lightmapped) {
+        diffuseLight = min(diffuseLight, vec3(1.0));
+    }
+    vec3 color = diffuseLight * albedo;
     if (uForceSight != 0) {
         color = gammaToLinear(forceSightGrey(linearToGamma(min(vec3(1.0), color))));
     } else {

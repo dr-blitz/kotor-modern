@@ -163,6 +163,10 @@ void main() {
     // shortcut: envmap and bumpyshiny textures share one binding, so both take the env-mapped inference; upgrade
     // by adding a feature flag if bumpyshiny surfaces need their own look.
     vec2 material = guessMaterial(mainTexSample, isFeatureEnabled(FEATURE_ENVMAP), false);
+    // The guess is for level geometry; creatures keep the classic roughness (no sheen on skin and cloth).
+    if (!isFeatureEnabled(FEATURE_RELIEF)) {
+        material = vec2(clamp(mainTexSample.a, 0.2, 1.0), 0.0);
+    }
     features += packGeometryMetallic(material.y);
 #endif
 

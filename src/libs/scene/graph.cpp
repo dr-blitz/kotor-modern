@@ -521,7 +521,9 @@ static constexpr float kForceSightFogGrey = 0.65f;
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Targets are sized once, and SSAO/SSR/shadow maps are allocated in init.
     // A change of those, or of Retro versus PBR, builds another pipeline.
-    const bool pbr = _graphicsOpt.pbr;
+    // Only the world ("main") uses PBR: the menus' model previews (character select, portrait, equipment) are lit
+    // by an ambient authored for the classic renderer, and PBR washes them out.
+    const bool pbr = _graphicsOpt.pbr && _name == "main";
     const int shadowRes = _graphicsOpt.shadowResolution;
     const bool ssao = _graphicsOpt.ssao;
     const bool ssr = _graphicsOpt.ssr;
