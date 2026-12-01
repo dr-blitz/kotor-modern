@@ -3,7 +3,7 @@
   Idempotent x64 Release build of the reone engine.
 
 .DESCRIPTION
-  Imports vcvarsall x64 from the newest Visual Studio 2022 (or Build Tools) install found by vswhere,
+  Imports vcvarsall x64 from the newest Visual Studio 2022 or newer (or Build Tools) install found by vswhere,
   installs dependencies through vcpkg, configures CMake (Ninja) and builds Release.
   With the Windows SDK that comes with Visual Studio it uses the vcpkg triplet x64-windows-release.
   On a machine without an installed Windows SDK, point -WindowsSdkDir at the extracted NuGet packages
@@ -21,7 +21,7 @@
   Default $env:KOTOR_WINSDK; empty uses the SDK from the Visual Studio install.
 
 .PARAMETER VsPath
-  Optional. Visual Studio 2022 install folder (the one containing VC\). Default: found with vswhere.
+  Optional. Visual Studio 2022 or newer install folder (the one containing VC\). Default: found with vswhere.
 
 .EXAMPLE
   .\modern\build-x64.ps1
@@ -68,10 +68,10 @@ try {
     if (-not $VsPath) {
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
         if (Test-Path $vswhere) {
-            $VsPath = (& $vswhere -latest -products * -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+            $VsPath = (& $vswhere -latest -products * -version '[17.0,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
         }
     }
-    if (-not $VsPath) { throw 'Visual Studio 2022 with the C++ x64 tools not found: install the Build Tools or pass -VsPath' }
+    if (-not $VsPath) { throw 'Visual Studio 2022 or newer with the C++ x64 tools not found: install the Build Tools or pass -VsPath' }
     $ninjaExe = if ($NinjaDir) { Join-Path $NinjaDir 'ninja.exe' } else { (Get-Command ninja.exe -ErrorAction SilentlyContinue).Source }
     if (-not $ninjaExe -or -not (Test-Path $ninjaExe)) { throw 'ninja.exe not found: put it on PATH or pass -NinjaDir' }
     $ninjaDir = Split-Path $ninjaExe
