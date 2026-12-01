@@ -1,83 +1,82 @@
-# kotor-modern-patcher 0.1.0
+# kotor-modern 0.1.0
 
-A 64-bit native engine for **Star Wars: Knights of the Old Republic** (2003) and **Knights of the Old Republic
-II: The Sith Lords**, delivered as a one-click patcher for a retail Steam or GOG install. Unofficial,
-GPL-3.0, no game files included.
+A 64-bit Windows engine for **Star Wars: Knights of the Old Republic** and **KOTOR II: The Sith Lords**,
+packaged as a patcher for retail Steam and GOG installs. Unofficial, GPL-3.0, no game files included.
 
-This is the first public release. It ports the games onto a modern renderer instead of hooking the shipped
-32-bit executable, so the frame pacing, resolution handling and effects are the engine's own work rather than
-something injected into a DirectX 8 binary.
+This is the first public release. Instead of hooking the original 32-bit DirectX 8 executable, it replaces it
+with a native 64-bit OpenGL engine fork of [reone](https://github.com/modawan/reone), handling display modes,
+widescreen UI scaling, and modern lighting directly.
 
-## What you get
+## What is included
 
-- **64-bit native engine.** No dinput8 proxy, no injected overlay, no 32-bit address-space ceiling.
-- **Borderless and widescreen.** Arbitrary render sizes, an aspect policy, and HUD anchoring that keeps the
-  4:3-authored interface usable on a 16:9 or 21:9 screen. Fullscreen, borderless or windowed, changed live.
-- **Re-rendered lighting.** HDR pipeline with tonemapping, PBR materials, screen-space global illumination,
-  PCSS soft shadows and bloom, with classic rendering as a one-switch fallback.
-- **SWTOR-style Outfitter.** Wear any look over the armor you actually have. Stats stay on the equipped item;
-  the outfit is saved per character in `outfits.json`.
-- **Mod manager.** Mods live in their own folders and mount in a chosen order, without copying files into the
-  game directory. Collisions are listed before they bite.
-- **Visual console.** The engine console with its command list, plus a cheats tab whose buttons map to the
-  registered commands.
-- **Settings panel (F1).** Display, graphics, camera feel, mods, console, cheats and performance in one place,
-  saved to `reone.cfg`.
-- **Steam and GOG support.** The patcher finds either install by itself and can be pointed at a second copy.
+- **64-bit native engine.** Runs directly as `swkotor.exe` / `swkotor2.exe` without a `dinput8.dll` wrapper or
+  injected overlays.
+- **Borderless and widescreen.** Arbitrary render resolutions, UI aspect policies, and HUD anchoring so the 4:3
+  interface stays usable on 16:9 and 21:9 screens. Switch between fullscreen, borderless, and windowed live.
+- **Modern lighting pipeline.** HDR rendering with ACES tone mapping, PBR materials, screen-space bounce light
+  (SSGI), PCSS soft shadows, contact shadows, and bloom, with classic rendering one toggle away.
+- **SWTOR-style Outfitter.** Wear a cosmetic look over your equipped armor while keeping its stats. Saved per
+  character in `outfits.json`.
+- **Mod manager.** Keep mods in separate folders and set their load order without copying files into the game
+  directory. File conflicts between enabled mods are shown in the panel.
+- **In-game console and cheats.** Access the engine console and command list, plus a Cheats tab wired directly
+  to the registered commands.
+- **Settings panel (`F1` / `Insert`).** Display, graphics, Outfitter, mods, console, cheats, camera, and
+  performance in one overlay, saved to `reone.cfg`.
+- **Steam and GOG support.** Auto-detects Steam libraries and GOG installs, or accepts any manual install path.
 
-## Install in 30 seconds
+## Install
 
-1. Extract the zip anywhere.
-2. Double-click `Patch-KOTOR.bat`.
-3. Press `1`, then Enter to let it find the game. If it finds nothing, type the folder that holds `chitin.key`
-   and press Enter.
+1. Extract the zip to a folder you will keep.
+2. Close the game, then double-click `Patch-KOTOR.bat`.
+3. Press `1`, then Enter to auto-detect the game (or type the folder containing `chitin.key` and press Enter).
 
-Then start the game from Steam or GOG as usual and press `F1`. The patcher backs the original executable up to
-`_vanilla_backup\` with SHA-256 hashes before touching anything, and the same menu restores it.
+Start the game from Steam or GOG as usual and press `F1` or `Insert` for the settings panel. Before modifying
+anything, the patcher backs up the original executable into `_vanilla_backup\` with SHA-256 checksums.
 
-## Uninstall in 30 seconds
+## Uninstall
 
-Double-click `Patch-KOTOR.bat`, choose `3`. Every backed-up file is hash-checked and restored, and everything
-the patch added is removed. Menu `2` reports the state of the install if you are unsure; menu `4` previews an
-install without writing anything.
+Double-click `Patch-KOTOR.bat` and choose `3`. Backed-up files are hash-checked and restored, and added files are
+removed. Your `reone.cfg`, `mods.json`, and `outfits.json` are preserved under `%LOCALAPPDATA%\kotor-modern\`
+for future installs. Use menu `2` to check deploy status and menu `4` for a dry-run preview.
 
-A store file check (Steam "Verify integrity of game files", GOG "Verify/Repair") puts the vanilla executable
-back too. Run the patcher again afterwards.
+If Steam ("Verify integrity of game files") or GOG ("Verify/Repair") restores the original executable, run
+`Patch-KOTOR.bat` and choose `2` to inspect or `1` to re-deploy.
 
 ## Requirements
 
-Windows 10 or 11, x64. A retail KOTOR 1 or KOTOR 2 from Steam or GOG. No separate runtime install is needed;
-the archive carries its own libraries.
+Windows 10 or 11 (x64) and a retail copy of KOTOR 1 or KOTOR 2 from Steam or GOG. All required runtime DLLs are
+included in the zip.
 
 ## Known limits
 
-- **No upscaling.** DLAA (NVIDIA's anti-aliasing) exists only as an optional source build that needs NVIDIA's own
-  runtime DLLs, which are not part of this release.
-- **KOTOR 2 is playable but less travelled.** The TSL path is implemented and boots, yet a full TSL
-  playthrough has not been signed off; expect rough edges past the first modules and report them.
-- **Not every shipped script routine is implemented.** Missing Widescreen-only UI calls and a few minigame
-  physics gaps exist upstream and here; contribs are welcome.
-- **No MSAA.** Anti-aliasing is FXAA plus sharpening.
-- Saves written by the original engine are read; a save the patched engine cannot represent aborts loudly
-  instead of corrupting state.
+- **No upscaling.** NVIDIA DLAA is only available as an optional source build using NVIDIA's Streamline runtime
+  DLLs, which are not included in this release.
+- **KOTOR 2 is less tested.** TSL boots and plays through the early modules, but a full playthrough has not been
+  verified yet; please report any issues you hit.
+- **Incomplete script coverage.** Some widescreen-specific UI routines and minigame physics behaviors are still
+  missing upstream and here.
+- **No MSAA.** Anti-aliasing uses FXAA plus sharpening.
+- **Original saves.** Saves from the original engine load; if a save uses something the engine does not support
+  yet, loading fails with an error instead of corrupting your save.
 
 ## Credits and license
 
-The engine is a fork of [reone](https://github.com/modawan/reone), the continuation of
-[seedhartha/reone](https://github.com/seedhartha/reone). The reone authors built the Odyssey reimplementation
-this rests on; the modernization fork, the patcher and the panel are dr-blitz's.
+`kotor-modern` is a fork of [reone](https://github.com/modawan/reone) (modawan), continuing
+[seedhartha/reone](https://github.com/seedhartha/reone). The Odyssey reimplementation underneath is their work;
+the modernization work, patcher, and settings panel are maintained in this repository.
 
-Bundled third-party libraries keep their own licenses: SDL3, OpenAL Soft, FFmpeg, Boost, fmt, Dear ImGui,
-libbacktrace and cmudict. Star Wars and Knights of the Old Republic are trademarks of their respective owners;
-no game data is redistributed.
+Bundled third-party libraries keep their own licenses: SDL3, OpenAL Soft, FFmpeg, Boost, fmt, Dear ImGui, GLM,
+GLAD, stb, libmad, and cmudict (see `THIRD_PARTY_LICENSES.txt` inside the archive). *Star Wars* and *Knights of
+the Old Republic* are trademarks of their respective owners; no game data is redistributed.
 
-Everything here is **GPL-3.0** — see `LICENSE`. Sources ship with each release.
+Licensed under **GPL-3.0** - see `COPYING` in this repository (`LICENSE` in the release zip).
 
 ## Verify your download
 
-```
+```powershell
 Get-FileHash .\kotor-modern-patcher-win64.zip -Algorithm SHA256
 ```
 
-Compare the result with the `.zip.sha256` file published beside this release, and each entry with the
+Compare the hash with the `.zip.sha256` file beside this release, and check extracted files against
 `SHA256SUMS.txt` inside the archive.

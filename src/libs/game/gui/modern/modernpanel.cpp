@@ -623,7 +623,7 @@ void ModernPanel::drawOutfitterTab(Game &game) {
 
     changed |= ImGui::Checkbox("Hide headgear", &outfit.headHidden);
     changed |= ImGui::Checkbox("Hide armor", &outfit.equipmentHidden);
-    ImGui::TextDisabled("Armor class and other statistics stay the equipped item's.");
+    ImGui::TextDisabled("Stats still come from the equipped armor.");
 
     ImGui::Separator();
     if (ImGui::Button("Clear outfit")) {
@@ -878,7 +878,7 @@ void ModernPanel::drawCheatsTab(Game &game) {
 // reads the options every frame, so the change is live, and the file keeps it.
 void ModernPanel::drawCameraTab(Game &game) {
     CameraOptions &feel = game.options().game.camera;
-    ImGui::TextDisabled("Percent of the camera's authored behavior; 100 leaves it as drawn.");
+    ImGui::TextDisabled("Percentage of default camera behavior (100% = vanilla).");
 
     sectionHeading("Wheel zoom");
     bool wheelZoom = game.options().game.wheelZoom;
@@ -910,12 +910,10 @@ void ModernPanel::drawCameraTab(Game &game) {
     }
 
     ImGui::Spacing();
-    if (ImGui::Button("Reset to authored feel")) {
+    if (ImGui::Button("Reset to default camera")) {
         feel = CameraOptions {};
         game.saveCameraOptions();
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("Wheel zoom needs the wheel-zoom option on.");
 }
 
 void ModernPanel::drawPerformanceTab() {

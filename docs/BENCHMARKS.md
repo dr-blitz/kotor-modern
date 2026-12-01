@@ -121,11 +121,15 @@ with fewer than 60 frames. FPS itself is machine-dependent, so it is reported bu
 
 ## Output layout
 
-```
-modern\run\benchmark\<stamp>  summary.json                 provenance, scene headers, per-run metrics, pixel diffs, gate verdict
+```text
+modern\run\benchmark\<stamp>\
+  summary.json                 provenance, scene headers, per-run metrics, pixel diffs, gate verdict
   report.html                  scenes, thumbnails, viewer, frame-time table
-  <profile>\<scene>    engine.log  trace.json  meta.json
-    shots\*.png  *.tga
+  <profile>\<scene>\
+    engine.log                 engine output log
+    trace.json                 Chrome frame-time trace
+    meta.json                  per-run flags and exit status
+    shots\*.png, *.tga         captured viewpoints
 ```
 
 The engine runs with `--headless 1 --vsync 0 --maxfps 0`, so frame times are the renderer's own and no window

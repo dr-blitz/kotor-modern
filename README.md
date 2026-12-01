@@ -5,14 +5,14 @@
 ![Steam and GOG](https://img.shields.io/badge/stores-Steam%20%7C%20GOG-1b2838)
 ![KOTOR 1 and 2](https://img.shields.io/badge/games-KOTOR%201%20%7C%202-6a5acd)
 
-**A 64-bit engine for *Star Wars: Knights of the Old Republic* (2003) and *Knights of the Old Republic II:
-The Sith Lords*, with modern lighting, a widescreen interface and a one-click patcher for Steam and GOG installs.**
+**A 64-bit Windows engine for *Star Wars: Knights of the Old Republic* and *KOTOR II: The Sith Lords*,
+with modern HDR lighting, widescreen UI scaling, an in-game settings panel, a mod manager, and a patcher
+for Steam and GOG installs.**
 
-The original games run on a 32-bit DirectX 8 engine from 2003. This project is a fork of
-[reone](https://github.com/modawan/reone), a from-source reimplementation of the Odyssey engine, modernized to run
-as a native 64-bit Windows program: borderless widescreen with a usable HUD, a new HDR lighting pipeline, a
-live settings panel and a load-order mod manager. The patcher swaps the game's executable for this engine and
-keeps a hash-checked way back.
+`kotor-modern` is a fork of [reone](https://github.com/modawan/reone) (an open-source reimplementation of the
+Odyssey engine). Instead of patching or hooking the original 32-bit DirectX 8 executable, the patcher backs up
+`swkotor.exe` / `swkotor2.exe` with SHA-256 checksums and drops this 64-bit OpenGL engine in its place. You can
+restore your vanilla install at any time from the same menu.
 
 > **You need your own copy of the game.** This repository contains no game data. You must own KOTOR and/or
 > KOTOR 2 (Steam or GOG); the engine reads the assets from your install and never modifies them. *Star Wars* and
@@ -24,9 +24,10 @@ keeps a hash-checked way back.
 ## Showcase
 
 Classic renderer (left) against the modern lighting profile (right), same viewpoint and frame, captured
-with the [benchmark suite](docs/BENCHMARKS.md). For full-resolution before/after with a draggable split,
-zoom and keyboard navigation, open [the comparison viewer](docs/compare/index.html) (download or clone the
-repository and open the file in a browser).
+with the [benchmark suite](docs/BENCHMARKS.md). For full-resolution before/after comparisons with a draggable
+split, zoom, and keyboard navigation, open the
+[interactive comparison viewer](https://dr-blitz.github.io/kotor-modern/compare/) (also available offline at
+[`docs/compare/index.html`](docs/compare/index.html)).
 
 | What to look at | Classic | Modern |
 |---|---|---|
@@ -62,8 +63,8 @@ repository and open the file in a browser).
   game directory.
 - **Outfitter:** wear a cosmetic look over the armor you actually have; stats stay on the equipped item.
 - **Console:** the engine console with a command list, plus a Cheats tab whose buttons run registered commands.
-- **Crash reports:** an unhandled crash writes a minidump and a register summary to `crashes\` next to the
-  executable.
+- **Crash reports:** an unhandled crash writes a minidump and register summary to `crashes\` in the working
+  directory (the game folder when launched through Steam or GOG).
 - KOTOR 1 and KOTOR 2 (see [Status](#status)).
 
 **Optional DLAA.** NVIDIA DLAA (DLSS anti-aliasing) exists only as an optional source build. It needs an RTX card
@@ -125,9 +126,11 @@ Everything else uses the original game's bindings.
 - **KOTOR 1** is the supported path.
 - **KOTOR 2** starts and plays the early modules; a full playthrough has not been signed off. See
   [docs/KOTOR2.md](docs/KOTOR2.md).
-- Not every shipped script routine is implemented (some widescreen-only UI calls, parts of the minigames). A save
-  the engine cannot represent aborts loudly instead of loading broken state.
-- There is no MSAA; anti-aliasing is FXAA plus sharpening, and `--fullresworld` renders the world above window size.
+- Not every shipped script routine is implemented (some widescreen-only UI calls and parts of the minigames).
+  Original saves work; if a save uses something the engine does not support yet, loading fails with an error
+  instead of corrupting your save.
+- There is no MSAA; anti-aliasing is FXAA plus sharpening. On HiDPI/4K displays, pass `--fullresworld` to render
+  the 3D scene at native display pixels instead of upscaling from the logical render size.
 
 ## Documentation
 
@@ -142,8 +145,8 @@ Everything else uses the original game's bindings.
 
 This is a fork of [reone](https://github.com/modawan/reone) (modawan), which continues
 [seedhartha/reone](https://github.com/seedhartha/reone); the Odyssey reimplementation underneath is their work
-and that of the other contributors in [AUTHORS.md](AUTHORS.md). The modernization, the patcher, the settings
-panel, the benchmark suite and the release tooling are by [dr-blitz](https://github.com/dr-blitz). Bundled and
-linked libraries keep their own licenses, listed in [CREDITS.md](CREDITS.md).
+and that of the contributors listed in [AUTHORS.md](AUTHORS.md). The modernization work, patcher, settings
+panel, benchmark suite, and release tooling are maintained in this repository. Bundled and linked libraries keep
+their own licenses, listed in [CREDITS.md](CREDITS.md).
 
 Licensed under the **GNU GPL v3.0** ([COPYING](COPYING)). The source for every release is this repository.
