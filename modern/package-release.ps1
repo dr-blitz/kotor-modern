@@ -335,8 +335,8 @@ kotor-modern-patcher - Windows x64
 
 Project: https://github.com/dr-blitz/kotor-modern. GPL-3.0.
 
-An unofficial, GPL-3.0 modernization patcher for Star Wars: Knights of the Old Republic (2003) and
-Knights of the Old Republic II: The Sith Lords. It replaces the game's 32-bit executable with a 64-bit
+An unofficial, GPL-3.0 modernization patcher for Star Wars: Knights of the Old Republic and
+KOTOR II: The Sith Lords. It replaces the game's 32-bit executable with a 64-bit
 reimplementation of the engine, a fork of reone, so the game runs with widescreen HUD anchoring, a modern
 settings panel, an outfit system, mod folders, PBR rendering by default and crash dumps.
 
@@ -398,7 +398,7 @@ Credits
   dr-blitz          the modernization fork, this patcher and the settings panel
   modawan/reone     the engine this forks, https://github.com/modawan/reone
   seedhartha/reone  the engine that came before it
-  Dear ImGui, SDL3, OpenAL Soft, FFmpeg, Boost, fmt, libbacktrace, GLM, GLAD, stb and cmudict keep their own licenses.
+  Dear ImGui, SDL3, OpenAL Soft, FFmpeg, Boost, fmt, GLM, GLAD, stb, libmad and cmudict keep their own licenses.
   See THIRD_PARTY_LICENSES.txt for the notices and license texts.
   Star Wars and Knights of the Old Republic are trademarks of their owners; no game data is included.
 

@@ -5,13 +5,13 @@ Thank you to all of them.
 
 ## Engine
 
-| Project | What it gave this fork | License |
+| Project | Role | License |
 |---|---|---|
 | [reone](https://github.com/modawan/reone) | the Odyssey engine reimplementation this repository forks — resource formats, scripting, scene and gameplay systems | GPL-3.0 |
 | [seedhartha/reone](https://github.com/seedhartha/reone) | the original reone project, before the current maintainership | GPL-3.0 |
 
-The modernization work — 64-bit build, rendering pipeline, panel, Outfitter, mod manager, benchmark suite,
-patcher and release tooling — is [dr-blitz](https://github.com/dr-blitz)'s.
+Fork-specific work (64-bit Windows build, HDR rendering pipeline, settings panel, Outfitter, mod manager,
+benchmark suite, patcher, and release tooling) is maintained in this repository.
 
 ## Bundled libraries
 
@@ -22,8 +22,8 @@ These live in the tree or ship in the release archive and keep their own terms:
 | [Dear ImGui](https://github.com/ocornut/imgui) | settings panel, console UI | MIT | `extern/dearimgui/LICENSE.txt` |
 | [glad](https://github.com/Dav1dde/glad) | OpenGL loading | `(WTFPL OR CC0-1.0) AND Apache-2.0` | License texts included in the release |
 | [GLM](https://github.com/g-truc/glm) | vector and matrix math | MIT | `extern/glm/copying.txt` |
-| [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) | symbolized crash reports | BSD 3-term | `extern/libbacktrace/LICENSE` |
-| [cmudict](https://github.com/cmusphinx/cmudict) | pronunciation dictionary for speech | BSD 2-term | `extern/cmudict/LICENSE.txt` |
+| [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) | symbolized crash reports (non-MSVC builds) | BSD-3-Clause | `extern/libbacktrace/LICENSE` |
+| [cmudict](https://github.com/cmusphinx/cmudict) | pronunciation dictionary for speech | BSD-2-Clause | `extern/cmudict/LICENSE.txt` |
 | [stb](https://github.com/nothings/stb) | image helpers | MIT / public domain | upstream |
 | [SDL3](https://github.com/libsdl-org/SDL) | window, input, GPU surface | zlib | via vcpkg |
 | [OpenAL Soft](https://github.com/kcat/openal-soft) | audio output | LGPL | via vcpkg |
