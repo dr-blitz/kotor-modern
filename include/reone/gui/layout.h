@@ -201,6 +201,10 @@ inline std::optional<GuiAnchor> parseGuiAnchor(const std::string &text) {
     if (text == "bottomright") {
         return GuiAnchor::BottomRight;
     }
+    // The settings file stores the enum's number, as guiaspect does.
+    if (text.size() == 1 && text[0] >= '0' && text[0] <= '8') {
+        return static_cast<GuiAnchor>(text[0] - '0');
+    }
     return std::nullopt;
 }
 

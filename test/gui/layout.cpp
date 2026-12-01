@@ -127,6 +127,10 @@ TEST(GuiLayout, anchor_parses_and_names_round_trip) {
     EXPECT_EQ(GuiAnchor::Center, *parseGuiAnchor("centre"));
     EXPECT_EQ(GuiAnchor::BottomLeft, *parseGuiAnchor("bottomleft"));
     EXPECT_FALSE(parseGuiAnchor("middle"));
+    // The settings file saves the number, so the number must parse back.
+    EXPECT_EQ(GuiAnchor::Center, *parseGuiAnchor("0"));
+    EXPECT_EQ(GuiAnchor::BottomRight, *parseGuiAnchor("8"));
+    EXPECT_FALSE(parseGuiAnchor("9"));
     for (auto anchor : {GuiAnchor::Center, GuiAnchor::Left, GuiAnchor::Right, GuiAnchor::Top, GuiAnchor::Bottom,
                         GuiAnchor::TopLeft, GuiAnchor::TopRight, GuiAnchor::BottomLeft, GuiAnchor::BottomRight}) {
         EXPECT_EQ(anchor, *parseGuiAnchor(guiAnchorName(anchor)));
