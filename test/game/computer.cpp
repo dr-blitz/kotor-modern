@@ -28,6 +28,9 @@ class ComputerConsole : public IConsole {
 public:
     void registerCommand(std::string, std::string, CommandHandler) override {}
     void printLine(const std::string &) override {}
+    void executeLine(std::string_view) override {}
+    std::vector<CommandInfo> commandInfos() const override { return {}; }
+    std::string outputText() override { return {}; }
 };
 
 class TestComputer : public ComputerGUI {

@@ -136,6 +136,7 @@ public:
         tooltipState(options), options(options), scene(scene), graphics(graphics), resources(resources) {}
     void clear() override { screens.clear(); }
     void updateClock(float) override {}
+    void refreshLayout() override {}
     void setFillRules(FillRules) override {}
     void setSmallFonts(bool) override {}
     std::string fontName(const std::string &baseFont) const override { return Control::fontName(baseFont, false); }

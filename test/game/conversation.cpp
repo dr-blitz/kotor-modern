@@ -42,6 +42,9 @@ class StubConsole : public IConsole, boost::noncopyable {
 public:
     void registerCommand(std::string name, std::string description, CommandHandler handler) override {}
     void printLine(const std::string &text) override {}
+    void executeLine(std::string_view) override {}
+    std::vector<CommandInfo> commandInfos() const override { return {}; }
+    std::string outputText() override { return {}; }
 };
 
 class TestConversation : public Conversation {

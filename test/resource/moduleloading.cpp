@@ -219,6 +219,8 @@ protected:
             *_resources,
             *_auxResources,
             _twoDas,
+            std::filesystem::path {},
+            std::filesystem::path {},
             std::move(roots));
     }
 
@@ -1121,6 +1123,8 @@ TEST(OdysseyResourceRoots, resource_module_refreshes_only_a_derived_nwm_root) {
                                   audioOpt,
                                   graphics,
                                   audio,
+                                  {},
+                                  {},
                                   explicitRoots);
     explicitModule.setGamePath(newGame.path);
     EXPECT_EQ(custom.path.lexically_normal(),
