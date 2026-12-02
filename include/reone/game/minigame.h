@@ -605,6 +605,8 @@ public:
     void setPlayerMaxSpeed(float speed);
     void setPlayerOffset(const glm::vec3 &offset);
     void setPlayerOrigin(const glm::vec3 &origin);
+    /** Applies a track-local velocity impulse to the player swoop bike (XY lateral, Z vertical). */
+    void applyPlayerForce(const glm::vec3 &force);
 
     // Lookups
 

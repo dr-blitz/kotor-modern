@@ -240,6 +240,9 @@ public:
     }
 
     const PersistedState &persistedState() const { return _persistedState; }
+    /** The party's persisted swoop bike upgrade levels (PT_SWOOP1-3: Engine, Accelerator, Frame). */
+    const std::array<uint32_t, 3> &swoopUpgrades() const { return _persistedState.swoopUpgrades; }
+    void setSwoopUpgrades(const std::array<uint32_t, 3> &upgrades) { _persistedState.swoopUpgrades = upgrades; }
     /** The party-wide AI style scripts set and read. */
     int aiStyle() const { return _persistedState.aiState; }
     void setAIStyle(int style) { _persistedState.aiState = style; }

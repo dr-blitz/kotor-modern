@@ -46,9 +46,11 @@
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/fonts.h"
+#include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/models.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/strings.h"
+#include "reone/resource/types.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
 #include "reone/scene/node/camera.h"
@@ -2931,6 +2933,681 @@ void UpgradeSelectionGUI::close() {
 }
 
 // END UpgradeSelectionGUI
+
+// SwoopUpgradePanel
+
+static constexpr int kSwoopTitleStrRef = 48552;
+static constexpr int kSwoopEngineSlotStrRef = 48553;
+static constexpr int kSwoopAccelSlotStrRef = 48554;
+static constexpr int kSwoopFrameSlotStrRef = 48555;
+static constexpr int kSwoopAccelDescStrRef = 48569;
+static constexpr int kSwoopEngineDescStrRef = 48570;
+static constexpr int kSwoopFrameDescStrRef = 48571;
+static constexpr char kSwoopBikeModel[] = "v_swoop1";
+static constexpr char kSwoopBikeFallbackModel[] = "v_supertrike01";
+
+SwoopUpgradePanel::SwoopUpgradePanel(Game &game, ServicesView &services) :
+    GameGUI(game, services) {
+    _resRef = guiResRef("swoopup");
+}
+
+void SwoopUpgradePanel::preload(gui::IGUI &gui) {
+    GameGUI::preload(gui);
+    // swoopup_p.gui is authored at 640x480 even in TSL.
+    gui.setResolution(640, 480);
+}
+
+const std::array<SwoopUpgradePanel::SlotInfo, SwoopUpgradePanel::kSlotCount> &SwoopUpgradePanel::slotInfos() {
+    static const std::array<SlotInfo, kSlotCount> kSlots {{
+        {0, "i_energy", kSwoopEngineSlotStrRef, kSwoopEngineDescStrRef, "BTN_UPGRADE31", "LBL_UPGRADE31"},
+        {1, "i_imp_eng", kSwoopAccelSlotStrRef, kSwoopAccelDescStrRef, "BTN_UPGRADE32", "LBL_UPGRADE32"},
+        {2, "i_armorrein", kSwoopFrameSlotStrRef, kSwoopFrameDescStrRef, "BTN_UPGRADE33", "LBL_UPGRADE33"},
+    }};
+    return kSlots;
+}
+
+void SwoopUpgradePanel::onGUILoaded() {
+    loadBackground(BackgroundType::Upgrade);
+    _swoopTable = _services.resource.twoDas.get("swoopupgrade");
+
+    _controls.BTN_ASSEMBLE = findControl<Button>("BTN_ASSEMBLE");
+    _controls.BTN_BACK = findControl<Button>("BTN_BACK");
+    _controls.LBL_DESCBG = findControl<Label>("LBL_DESCBG");
+    _controls.LBL_PROPERTY = findControl<Label>("LBL_PROPERTY");
+    _controls.LBL_SLOTNAME = findControl<Label>("LBL_SLOTNAME");
+    _controls.LBL_TITLE = findControl<Label>("LBL_TITLE");
+    _controls.LBL_UPGRADES = findControl<Label>("LBL_UPGRADES");
+    _controls.LBL_UPGRADE_COUNT = findControl<Label>("LBL_UPGRADE_COUNT");
+    _controls.LB_DESC = findControl<ListBox>("LB_DESC");
+    if (_controls.LB_DESC) {
+        if (auto descLs = findControl<ListBox>("LB_DESC_LS")) {
+            _controls.LB_DESC->shareProtoItem(*descLs);
+        }
+    }
+    _controls.LB_ITEMS = findControl<ListBox>("LB_ITEMS");
+    _controls.THREE_D_MODEL = findControl<Label>("3D_MODEL");
+
+    for (const char *unused : {
+             "3D_MODEL_LS",
+             "LB_DESC_LS",
+             "LBL_DESCBG_LS",
+             "LBL_LSSLOTNAME",
+             "LBL_UPGRADE41",
+             "LBL_UPGRADE42",
+             "LBL_UPGRADE43",
+             "LBL_UPGRADE44",
+             "BTN_UPGRADE34",
+             "BTN_UPGRADE35",
+             "BTN_UPGRADE36"}) {
+        if (auto control = findControl<Control>(unused)) {
+            control->setVisible(false);
+        }
+    }
+
+    _gui->setHilightFollowsKeyboard(true);
+    _gui->clearActiveControl();
+
+    // TSL ships swoopup_p.gui with legacy KotOR backdrop textures (lbl_wupgrade / lbl_wupgradeb2)
+    // that are absent from TSL's GUI texture pack; fall back to TSL's upgrade backdrop when missing.
+    if (!_services.resource.textures.get("lbl_wupgrade", TextureUsage::GUI)) {
+        if (auto fallbackBg = _services.resource.textures.get("pnl_upgrade_pc", TextureUsage::GUI)) {
+            _gui->rootControl().setBorderFill(std::move(fallbackBg));
+        } else {
+            _gui->rootControl().setBorderFill(std::shared_ptr<Texture>());
+        }
+    }
+    if (_controls.LBL_DESCBG && !_services.resource.textures.get("lbl_wupgradeb2", TextureUsage::GUI)) {
+        _controls.LBL_DESCBG->setVisible(false);
+    }
+
+    const bool tsl = _game.isTSL();
+    const glm::vec3 frameColor = tsl ? kTSLColorUpgradeBorder : kK1ColorBlue;
+    for (Control *control : std::array<Control *, 6> {
+             _controls.LBL_SLOTNAME.get(),
+             _controls.LBL_PROPERTY.get(),
+             _controls.LBL_UPGRADES.get(),
+             _controls.LBL_UPGRADE_COUNT.get(),
+             _controls.LB_DESC.get(),
+             _controls.LB_ITEMS.get()}) {
+        if (control) {
+            control->setBorderColor(frameColor);
+        }
+    }
+    if (_controls.LB_ITEMS) {
+        auto &protoItem = _controls.LB_ITEMS->protoItem();
+        protoItem.setBorderColor(frameColor);
+        protoItem.setHilightColor(tsl ? kTSLColorUpgradeText : kK1ColorYellow);
+        protoItem.setHilightPulsing(true, false);
+        _controls.LB_ITEMS->setSelectionMode(ListBox::SelectionMode::OnHover);
+        _controls.LB_ITEMS->setOnItemClick([this](const std::string &tag) {
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+            pick(std::stoi(tag));
+        });
+    }
+
+    const bool hasSlotOverlay = static_cast<bool>(_services.resource.textures.get("lbl_bot", TextureUsage::GUI));
+    const auto &infos = slotInfos();
+    for (int i = 0; i < kSlotCount; ++i) {
+        _slots[i].button = findControl<Button>(infos[i].button);
+        _slots[i].label = findControl<Label>(infos[i].label);
+        if (_slots[i].button) {
+            if (!hasSlotOverlay) {
+                _slots[i].button->setBorderFill(std::shared_ptr<Texture>());
+                _slots[i].button->setHilightFill(std::shared_ptr<Texture>());
+            }
+            _slots[i].button->setHilightPulsing(false, true);
+            _slots[i].button->setOnClick([this, i]() {
+                showList(i);
+            });
+        }
+    }
+
+    if (_controls.BTN_ASSEMBLE) {
+        _controls.BTN_ASSEMBLE->setTakesKeyboardOnHover(false);
+        _controls.BTN_ASSEMBLE->setOnClick([this]() {
+            assemble();
+        });
+    }
+    if (_controls.BTN_BACK) {
+        _controls.BTN_BACK->setTakesKeyboardOnHover(false);
+        _controls.BTN_BACK->setOnClick([this]() {
+            if (_listSlot) {
+                closeList();
+            } else {
+                cancel();
+            }
+        });
+    }
+}
+
+std::shared_ptr<Object> SwoopUpgradePanel::partyInventory() const {
+    return _game.party().sharedInventoryReceiver(_game.party().getLeader());
+}
+
+std::optional<int> SwoopUpgradePanel::slotOfButton(const std::string &tag) const {
+    const auto &infos = slotInfos();
+    for (int i = 0; i < kSlotCount; ++i) {
+        if (infos[i].button == tag) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+int SwoopUpgradePanel::findRow(int group, uint32_t level) const {
+    if (!_swoopTable || level == 0) {
+        return -1;
+    }
+    for (int row = 0; row < _swoopTable->getRowCount(); ++row) {
+        if (_swoopTable->getInt(row, "group", -1) == group &&
+            _swoopTable->getInt(row, "level", 0) == static_cast<int>(level)) {
+            return row;
+        }
+    }
+    return -1;
+}
+
+void SwoopUpgradePanel::open() {
+    _upgrades = _game.party().persistedState().swoopUpgrades;
+    _backup = _upgrades;
+    _taken.clear();
+    _returned.clear();
+    _candidates.clear();
+    _listSlot.reset();
+    _describedCandidate.reset();
+
+    for (int slot = 0; slot < kSlotCount; ++slot) {
+        if (_slots[slot].held) {
+            _game.destroyRuntimeObjectGraph(_slots[slot].held);
+            _slots[slot].held.reset();
+        }
+        const int row = findRow(slot, _upgrades[slot]);
+        if (row >= 0) {
+            const auto tag = boost::to_lower_copy(_swoopTable->getString(row, "template"));
+            if (!tag.empty() && _services.resource.gffs.get(tag, ResType::Uti)) {
+                _slots[slot].held = _game.newItemFromBlueprint(tag);
+            }
+        }
+    }
+
+    if (_controls.LBL_TITLE) {
+        const auto title = _services.resource.strings.getText(kSwoopTitleStrRef);
+        if (!title.empty()) {
+            _controls.LBL_TITLE->setTextMessage(title);
+        }
+    }
+
+    build3DView();
+    showSlots();
+    if (_slots[0].button) {
+        _gui->selectActiveControl(*_slots[0].button);
+    }
+    describeSlot(0);
+}
+
+void SwoopUpgradePanel::build3DView() {
+    clear3DView();
+    if (!_controls.THREE_D_MODEL) {
+        return;
+    }
+    auto &models = _services.resource.models;
+    auto bikeModel = models.get(kSwoopBikeModel);
+    if (!bikeModel) {
+        bikeModel = models.get(kSwoopBikeFallbackModel);
+    }
+    if (!bikeModel) {
+        return;
+    }
+    _services.scene.graphs.reset(kSceneUpgrade);
+    auto &graph = _services.scene.graphs.get(kSceneUpgrade);
+    const auto &extent = _controls.THREE_D_MODEL->extent();
+    const float aspect = extent.height > 0 ? extent.width / static_cast<float>(extent.height) : 1.0f;
+    const auto &bounds = bikeModel->aabb();
+    const glm::vec3 center = (bounds.min() + bounds.max()) * 0.5f;
+    const float radius = glm::max(1.0f, glm::length(bounds.max() - bounds.min()) * 0.5f);
+    const float fov = glm::radians(35.0f);
+    const float dist = (radius / glm::tan(fov * 0.5f)) * 0.55f;
+    const glm::vec3 eye = center + glm::vec3(dist * 0.72f, dist * 0.72f, dist * 0.32f);
+    const glm::mat4 cameraTransform = glm::inverse(glm::lookAt(eye, center, glm::vec3(0.0f, 0.0f, 1.0f)));
+
+    _swoopModel = graph.newModel(bikeModel, ModelUsage::GUI);
+    _modelSpinDegrees = 0.0f;
+    SceneInitializer {graph}
+        .aspect(aspect)
+        .depth(kItemViewClipPlaneNear, kItemViewClipPlaneFar)
+        .perspective(fov)
+        .modelSupplier([this](ISceneGraph &) { return _swoopModel; })
+        .cameraTransform(cameraTransform)
+        .invoke();
+    graph.setAmbientLightColor(glm::vec3(0.75f));
+    _controls.THREE_D_MODEL->setSceneName(kSceneUpgrade);
+}
+
+void SwoopUpgradePanel::clear3DView() {
+    if (_swoopModel) {
+        _services.scene.graphs.get(kSceneUpgrade).removeRoot(*_swoopModel);
+        _swoopModel.reset();
+    }
+    if (_controls.THREE_D_MODEL) {
+        _controls.THREE_D_MODEL->setSceneName("");
+    }
+}
+
+void SwoopUpgradePanel::showSlots() {
+    _listSlot.reset();
+    for (const auto &place : _slots) {
+        if (place.button) {
+            place.button->setVisible(true);
+        }
+        if (place.label) {
+            place.label->setVisible(true);
+        }
+    }
+    if (_controls.LB_ITEMS) {
+        _controls.LB_ITEMS->setVisible(false);
+    }
+    if (_controls.BTN_ASSEMBLE) {
+        _controls.BTN_ASSEMBLE->setVisible(true);
+    }
+    if (_controls.LBL_SLOTNAME) {
+        _controls.LBL_SLOTNAME->setVisible(true);
+    }
+    if (_controls.LBL_PROPERTY) {
+        _controls.LBL_PROPERTY->setVisible(true);
+    }
+    if (_controls.LBL_UPGRADES) {
+        _controls.LBL_UPGRADES->setVisible(true);
+    }
+    if (_controls.LBL_UPGRADE_COUNT) {
+        _controls.LBL_UPGRADE_COUNT->setVisible(true);
+    }
+    if (_controls.THREE_D_MODEL) {
+        _controls.THREE_D_MODEL->setVisible(true);
+    }
+    if (_controls.LB_DESC) {
+        _controls.LB_DESC->setVisible(true);
+    }
+    refreshSlots();
+}
+
+void SwoopUpgradePanel::closeList() {
+    const int slot = *_listSlot;
+    showSlots();
+    if (_slots[slot].button) {
+        _gui->selectActiveControl(*_slots[slot].button);
+    }
+    describeSlot(slot);
+}
+
+void SwoopUpgradePanel::showList(int slot) {
+    _listSlot = slot;
+    _candidates.clear();
+    const auto &place = _slots[slot];
+    const auto inventory = partyInventory();
+
+    // Entry 0 clears the slot back to stock (level 0).
+    _candidates.push_back(Candidate {nullptr, 0, -1, _upgrades[slot] == 0});
+    if (place.held && _upgrades[slot] > 0) {
+        _candidates.push_back(Candidate {place.held, _upgrades[slot], findRow(slot, _upgrades[slot]), true});
+    }
+    if (_swoopTable && inventory) {
+        for (int row = 0; row < _swoopTable->getRowCount(); ++row) {
+            if (_swoopTable->getInt(row, "group", -1) != slot) {
+                continue;
+            }
+            const int level = _swoopTable->getInt(row, "level", 0);
+            if (level <= 0 || (place.held && static_cast<uint32_t>(level) == _upgrades[slot])) {
+                continue;
+            }
+            const auto tag = boost::to_lower_copy(_swoopTable->getString(row, "template"));
+            if (tag.empty()) {
+                continue;
+            }
+            if (const auto upgrade = inventory->getItemByTag(tag)) {
+                _candidates.push_back(Candidate {upgrade, static_cast<uint32_t>(level), row, false});
+            }
+        }
+    }
+
+    if (_controls.LB_ITEMS) {
+        const bool tsl = _game.isTSL();
+        _controls.LB_ITEMS->clearItems();
+        useUpgradeListLayout(*_controls.LB_ITEMS);
+        for (size_t i = 0; i < _candidates.size(); ++i) {
+            const auto &candidate = _candidates[i];
+            ListBox::Item entry;
+            if (candidate.item) {
+                entry = listEntry(_game, *candidate.item, static_cast<int>(i), itemFrameTexture(candidate.item->stackSize()));
+                entry.iconTextColor = upgradeEntryCountColor(_game);
+            } else {
+                entry.tag = std::to_string(i);
+                entry.text = _services.resource.strings.getText(kNoneStrRef);
+                if (entry.text.empty()) {
+                    entry.text = "None";
+                }
+                entry.iconTexture = _services.resource.textures.get(tsl ? "inone_blue" : "inone", TextureUsage::GUI);
+                entry.iconFrame = itemFrameTexture(1);
+            }
+            _controls.LB_ITEMS->addItem(std::move(entry));
+        }
+        _controls.LB_ITEMS->setVisible(true);
+        _controls.LB_ITEMS->setSelectedItemIndex(0);
+        _gui->setActiveControl(*_controls.LB_ITEMS);
+    }
+
+    for (const auto &other : _slots) {
+        if (other.button) {
+            other.button->setVisible(false);
+        }
+        if (other.label) {
+            other.label->setVisible(false);
+        }
+    }
+    if (_controls.BTN_ASSEMBLE) {
+        _controls.BTN_ASSEMBLE->setVisible(false);
+    }
+    if (_controls.LBL_SLOTNAME) {
+        _controls.LBL_SLOTNAME->setVisible(false);
+    }
+    if (_controls.LBL_PROPERTY) {
+        _controls.LBL_PROPERTY->setVisible(false);
+    }
+    if (_controls.LBL_UPGRADES) {
+        _controls.LBL_UPGRADES->setVisible(false);
+    }
+    if (_controls.LBL_UPGRADE_COUNT) {
+        _controls.LBL_UPGRADE_COUNT->setVisible(false);
+    }
+    if (_controls.THREE_D_MODEL) {
+        _controls.THREE_D_MODEL->setVisible(false);
+    }
+    _describedCandidate.reset();
+}
+
+void SwoopUpgradePanel::refreshSlots() {
+    const auto &infos = slotInfos();
+    const auto inventory = partyInventory();
+    int installedCount = 0;
+    for (int slot = 0; slot < kSlotCount; ++slot) {
+        const auto &place = _slots[slot];
+        if (_upgrades[slot] > 0) {
+            ++installedCount;
+        }
+        if (!place.label) {
+            continue;
+        }
+        auto icon = place.held ? place.held->icon() : nullptr;
+        if (icon) {
+            place.label->setBorderFill(icon);
+        } else {
+            place.label->setBorderFill(infos[slot].icon);
+        }
+        bool hasUpgrade = _upgrades[slot] > 0;
+        if (!hasUpgrade && _swoopTable && inventory) {
+            for (int row = 0; row < _swoopTable->getRowCount(); ++row) {
+                if (_swoopTable->getInt(row, "group", -1) != slot || _swoopTable->getInt(row, "level", 0) <= 0) {
+                    continue;
+                }
+                const auto tag = boost::to_lower_copy(_swoopTable->getString(row, "template"));
+                if (!tag.empty() && inventory->getItemByTag(tag)) {
+                    hasUpgrade = true;
+                    break;
+                }
+            }
+        }
+        place.label->setBorderAlpha(hasUpgrade ? 1.0f : kUnavailableSlotAlpha);
+    }
+    if (_controls.LBL_UPGRADE_COUNT) {
+        _controls.LBL_UPGRADE_COUNT->setTextMessage(std::to_string(installedCount));
+    }
+    describeBike();
+}
+
+void SwoopUpgradePanel::describeBike() {
+    if (!_controls.LB_DESC) {
+        return;
+    }
+    _controls.LB_DESC->clearItems();
+    const auto &infos = slotInfos();
+    auto &strings = _services.resource.strings;
+    std::string summary;
+    for (int slot = 0; slot < kSlotCount; ++slot) {
+        if (slot > 0) {
+            summary += "\n";
+        }
+        int descStrRef = infos[slot].descStrRef;
+        if (const int row = findRow(slot, _upgrades[slot]); row >= 0 && _swoopTable) {
+            const int rowStrRef = _swoopTable->getInt(row, "desc_strref", -1);
+            if (rowStrRef > 0) {
+                descStrRef = rowStrRef;
+            }
+        }
+        std::string prefix = strings.getText(descStrRef);
+        if (prefix.empty()) {
+            prefix = strings.getText(infos[slot].nameStrRef);
+        }
+        summary += prefix + " " + std::to_string(_upgrades[slot]);
+    }
+    _controls.LB_DESC->addTextLinesAsItems(summary);
+}
+
+void SwoopUpgradePanel::describeSlot(int slot) {
+    const auto &place = _slots[slot];
+    const auto &info = slotInfos()[slot];
+    auto &strings = _services.resource.strings;
+    if (_controls.LBL_SLOTNAME) {
+        if (place.held) {
+            _controls.LBL_SLOTNAME->setTextMessage(_game.substituteLogTokens(place.held->localizedName()));
+        } else {
+            _controls.LBL_SLOTNAME->setTextMessage(strings.getText(info.nameStrRef));
+        }
+    }
+    if (_controls.LBL_PROPERTY) {
+        if (place.held) {
+            _controls.LBL_PROPERTY->setTextMessage(buildItemPropertyLines(*place.held, _game, _services, [](const Item::PropertyEntry &property) {
+                return !Item::isUseProperty(property.propertyName);
+            }));
+        } else if (_upgrades[slot] > 0) {
+            std::string prefix = strings.getText(info.descStrRef);
+            _controls.LBL_PROPERTY->setTextMessage(prefix + " " + std::to_string(_upgrades[slot]));
+        } else {
+            _controls.LBL_PROPERTY->setTextMessage("");
+        }
+    }
+}
+
+void SwoopUpgradePanel::onSelectionChanged(const std::string &control, bool selected) {
+    GameGUI::onSelectionChanged(control, selected);
+    if (!selected || _listSlot) {
+        return;
+    }
+    if (const auto slot = slotOfButton(control)) {
+        describeSlot(*slot);
+    }
+}
+
+void SwoopUpgradePanel::pick(int entry) {
+    if (!_listSlot || entry < 0 || entry >= static_cast<int>(_candidates.size())) {
+        return;
+    }
+    const auto candidate = _candidates[entry];
+    const int slot = *_listSlot;
+    auto &place = _slots[slot];
+    if (candidate.current) {
+        closeList();
+        return;
+    }
+    if (place.held) {
+        giveBack(place.held);
+        place.held.reset();
+    }
+    _upgrades[slot] = candidate.level;
+    if (candidate.item) {
+        place.held = take(candidate.item);
+    }
+    closeList();
+}
+
+std::shared_ptr<Item> SwoopUpgradePanel::take(const std::shared_ptr<Item> &stack) {
+    const auto inventory = partyInventory();
+    if (!inventory || !stack) {
+        return nullptr;
+    }
+    auto returned = std::find(_returned.begin(), _returned.end(), stack);
+    auto taken = stack;
+    if (stack->stackSize() > 1) {
+        taken = takeEquipmentCandidate(_game, *_game.getObjectById(stack->owner()), stack);
+    } else {
+        inventory->removeItemStack(stack);
+    }
+    if (returned != _returned.end()) {
+        _returned.erase(returned);
+    } else {
+        _taken.push_back(taken);
+    }
+    return taken;
+}
+
+std::shared_ptr<Item> SwoopUpgradePanel::giveBack(const std::shared_ptr<Item> &upgrade) {
+    const auto inventory = partyInventory();
+    if (!inventory || !upgrade) {
+        return nullptr;
+    }
+    auto taken = std::find(_taken.begin(), _taken.end(), upgrade);
+    const bool takenNow = taken != _taken.end();
+    if (takenNow) {
+        _taken.erase(taken);
+    }
+    auto stack = inventory->addItem(upgrade);
+    if (!takenNow) {
+        _returned.push_back(stack);
+    }
+    return stack;
+}
+
+void SwoopUpgradePanel::onClick(const std::string &control) {
+    if (control == "BTN_ASSEMBLE") {
+        _services.game.guiSounds.play(_services.game.guiSounds.getUpgrade());
+        return;
+    }
+    if ((_controls.LB_ITEMS && control == _controls.LB_ITEMS->tag()) ||
+        (_controls.LB_DESC && control == _controls.LB_DESC->tag())) {
+        return;
+    }
+    GameGUI::onClick(control);
+}
+
+bool SwoopUpgradePanel::handle(const input::Event &event) {
+    if (event.type == input::EventType::KeyDown &&
+        !event.key.repeat &&
+        event.key.code == input::KeyCode::Escape) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+        if (_listSlot) {
+            closeList();
+        } else {
+            cancel();
+        }
+        return true;
+    }
+    if (event.type == input::EventType::KeyDown && handleActiveControlKey(event.key)) {
+        return true;
+    }
+    return GameGUI::handle(event);
+}
+
+bool SwoopUpgradePanel::handleActiveControlKey(const input::KeyEvent &key) {
+    const auto active = _gui->activeControl();
+    if (!active) {
+        return false;
+    }
+    auto &control = active->get();
+    if (_controls.LB_ITEMS && &control == _controls.LB_ITEMS.get()) {
+        return handleListKey(_services, key, *_controls.LB_ITEMS, [this](int entry) {
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+            pick(entry);
+        });
+    }
+    if (!key.repeat && isChooseKey(key.code)) {
+        clickControl(control.tag());
+        return true;
+    }
+    const auto direction = moveDirectionOf(key.code);
+    if (!direction) {
+        return false;
+    }
+    if (const auto target = _gui->moveTarget(control, *direction, !_game.isTSL())) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
+        _gui->selectActiveControl(target->get());
+    }
+    return true;
+}
+
+void SwoopUpgradePanel::update(float dt) {
+    GameGUI::update(dt);
+    if (_swoopModel && !_swoopModel->parent()) {
+        _modelSpinDegrees = std::fmod(_modelSpinDegrees + kItemSpinDegreesPerSecond * dt, 360.0f);
+        _swoopModel->setLocalTransform(glm::rotate(glm::mat4(1.0f), glm::radians(_modelSpinDegrees), glm::vec3(0.0f, 0.0f, 1.0f)));
+    }
+    if (!_listSlot || !_controls.LB_ITEMS || !_controls.LB_DESC) {
+        return;
+    }
+    const int entry = _controls.LB_ITEMS->selectedItemIndex();
+    if (entry < 0 || entry >= static_cast<int>(_candidates.size()) || _describedCandidate == entry) {
+        return;
+    }
+    _describedCandidate = entry;
+    _controls.LB_DESC->clearItems();
+    const auto &candidate = _candidates[entry];
+    if (candidate.item) {
+        _controls.LB_DESC->addTextLinesAsItems(describedItem(_game, _services, *candidate.item));
+    }
+}
+
+void SwoopUpgradePanel::assemble() {
+    _game.party().setSwoopUpgrades(_upgrades);
+    finish();
+}
+
+void SwoopUpgradePanel::cancel() {
+    _upgrades = _backup;
+    _game.party().setSwoopUpgrades(_backup);
+    const auto inventory = partyInventory();
+    if (inventory) {
+        for (const auto &upgrade : _taken) {
+            for (auto &place : _slots) {
+                if (place.held == upgrade) {
+                    place.held.reset();
+                }
+            }
+            inventory->addItem(upgrade);
+        }
+        for (const auto &stack : _returned) {
+            bool last = false;
+            if (inventory->removeItem(stack, last) && last) {
+                _game.destroyRuntimeObjectGraph(stack);
+            }
+        }
+    }
+    finish();
+}
+
+void SwoopUpgradePanel::finish() {
+    for (auto &place : _slots) {
+        if (place.held) {
+            _game.destroyRuntimeObjectGraph(place.held);
+            place.held.reset();
+        }
+    }
+    _taken.clear();
+    _returned.clear();
+    _candidates.clear();
+    _listSlot.reset();
+    _describedCandidate.reset();
+    clear3DView();
+    _game.closeStation(Game::Screen::SwoopUpgrade);
+}
+
+// END SwoopUpgradePanel
 
 } // namespace game
 

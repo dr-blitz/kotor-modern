@@ -1066,6 +1066,15 @@ void MinigameSession::setPlayerOrigin(const glm::vec3 &origin) {
     }
 }
 
+void MinigameSession::applyPlayerForce(const glm::vec3 &force) {
+    if (_type != MinigameType::SwoopRace) {
+        return;
+    }
+    _lateralVelocity.x += force.x;
+    _lateralVelocity.y += force.y;
+    _jumpSpeed += force.z;
+}
+
 float MinigameSession::playerSpeed() const {
     return _actors.empty() ? 0.0f : _actors.front().speed;
 }

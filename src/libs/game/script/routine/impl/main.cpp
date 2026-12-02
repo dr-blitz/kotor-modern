@@ -7443,7 +7443,8 @@ static Variable GetSpellAcquired(const std::vector<Variable> &args, const Routin
 
 static Variable ShowSwoopUpgradeScreen(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("ShowSwoopUpgradeScreen");
+    ctx.game.openSwoopUpgradeScreen();
+    return Variable::ofNull();
 }
 
 // Adds an existing feat to the creature's feats.

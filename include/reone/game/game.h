@@ -124,6 +124,7 @@ class InGameMenu;
 class ModernPanel;
 class LabStationPanel;
 class LoadingScreen;
+class SwoopUpgradePanel;
 class MainMenu;
 class Map;
 class OptionsMenu;
@@ -238,6 +239,7 @@ public:
         GalaxyMap,
         UpgradeSelection,
         LabStation,
+        SwoopUpgrade,
         SwoopRace,
         PazaakWager,
         PazaakSetup,
@@ -798,6 +800,9 @@ public:
     void openUpgradeScreen(UpgradeScreenRequest request);
     /** TSL: opens a lab station for the creature over whatever is shown, unless a lab station is open. */
     void openLabStation(std::shared_ptr<Creature> character);
+    /** TSL: opens the swoop bike upgrade station over whatever is shown, unless it is already open. */
+    void openSwoopUpgradeScreen();
+    SwoopUpgradePanel *swoopUpgradePanel() const { return _swoopUpgrade.get(); }
     /**
      * Closes the open crafting station shown as \p station: the screen it was
      * opened over comes back, or the world when that was a conversation that
@@ -2575,6 +2580,7 @@ private:
     bool _runningReturnScript {false};
     std::unique_ptr<UpgradeSelectionGUI> _upgradeSelection;
     std::unique_ptr<LabStationPanel> _labStation;
+    std::unique_ptr<SwoopUpgradePanel> _swoopUpgrade;
     /** The screen each open crafting station was opened over, by the station's screen. */
     std::map<Screen, Screen> _stationReturnScreens;
     std::unique_ptr<PazaakWagerGUI> _pazaakWager;

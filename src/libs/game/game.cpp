@@ -491,6 +491,8 @@ static const char *screenName(Game::Screen screen) {
         return "UpgradeSelection";
     case Game::Screen::LabStation:
         return "LabStation";
+    case Game::Screen::SwoopUpgrade:
+        return "SwoopUpgrade";
     case Game::Screen::SwoopRace:
         return "SwoopRace";
     case Game::Screen::PazaakWager:
@@ -520,6 +522,7 @@ static bool pausesWorld(Game::Screen screen) {
     case Game::Screen::GalaxyMap:
     case Game::Screen::UpgradeSelection:
     case Game::Screen::LabStation:
+    case Game::Screen::SwoopUpgrade:
         return true;
     default:
         return false;
@@ -528,7 +531,8 @@ static bool pausesWorld(Game::Screen screen) {
 
 // The crafting stations, whose panels open over whatever is shown.
 static bool isStationScreen(Game::Screen screen) {
-    return screen == Game::Screen::UpgradeSelection || screen == Game::Screen::LabStation;
+    return screen == Game::Screen::UpgradeSelection || screen == Game::Screen::LabStation ||
+           screen == Game::Screen::SwoopUpgrade;
 }
 
 // The screens that leave the world running: play, a conversation, the death
@@ -3968,6 +3972,7 @@ bool Game::hasModalPanel() const {
     case Screen::PartySelection:
     case Screen::UpgradeSelection:
     case Screen::LabStation:
+    case Screen::SwoopUpgrade:
     case Screen::SaveLoad:
     case Screen::PazaakWager:
     case Screen::PazaakSetup:
@@ -9280,6 +9285,12 @@ void Game::openLabStation(std::shared_ptr<Creature> character) {
     });
 }
 
+void Game::openSwoopUpgradeScreen() {
+    openStationScreen(_swoopUpgrade, Screen::SwoopUpgrade, [](SwoopUpgradePanel &panel) {
+        panel.open();
+    });
+}
+
 void Game::closeStation(Screen station) {
     auto found = _stationReturnScreens.find(station);
     // A station closed already has nothing to return to.
@@ -10214,6 +10225,8 @@ GameGUI *Game::guiForScreen(Screen screen) const {
         return _upgradeSelection.get();
     case Screen::LabStation:
         return _labStation.get();
+    case Screen::SwoopUpgrade:
+        return _swoopUpgrade.get();
     case Screen::SwoopRace:
         return nullptr; // race skeleton has no HUD yet
     case Screen::PazaakWager:

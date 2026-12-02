@@ -721,12 +721,14 @@ static Variable SWMG_GetPlayerSpeed(const std::vector<Variable> &args, const Rou
 
 static Variable SWMG_GetPlayerMinSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("SWMG_GetPlayerMinSpeed");
+    auto player = activePlayer(ctx);
+    return Variable::ofFloat(player ? activeTurret(ctx)->minSpeed() : 0.0f);
 }
 
 static Variable SWMG_GetPlayerAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("SWMG_GetPlayerAccelerationPerSecond");
+    auto player = activePlayer(ctx);
+    return Variable::ofFloat(player ? activeTurret(ctx)->accelerationPerSecond() : 0.0f);
 }
 
 static Variable SWMG_GetPlayerTunnelPos(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -773,20 +775,22 @@ static Variable SWMG_SetPlayerMinSpeed(const std::vector<Variable> &args, const 
     // Load
     auto fMinSpeed = getFloat(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SWMG_SetPlayerMinSpeed");
+    if (activePlayer(ctx)) {
+        activeTurret(ctx)->setMinSpeed(fMinSpeed);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SWMG_SetPlayerAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fAPS = getFloat(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SWMG_SetPlayerAccelerationPerSecond");
+    if (activePlayer(ctx)) {
+        activeTurret(ctx)->setAccelerationPerSecond(fAPS);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SWMG_SetPlayerTunnelPos(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -937,17 +941,19 @@ static Variable SWMG_StartInvulnerability(const std::vector<Variable> &args, con
 
 static Variable SWMG_GetPlayerMaxSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("SWMG_GetPlayerMaxSpeed");
+    auto player = activePlayer(ctx);
+    return Variable::ofFloat(player ? activeTurret(ctx)->maxSpeed() : 0.0f);
 }
 
 static Variable SWMG_SetPlayerMaxSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fMaxSpeed = getFloat(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SWMG_SetPlayerMaxSpeed");
+    if (activePlayer(ctx)) {
+        activeTurret(ctx)->setMaxSpeed(fMaxSpeed);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SWMG_GetSoundFrequency(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1032,30 +1038,30 @@ static Variable SWMG_GetSwoopUpgrade(const std::vector<Variable> &args, const Ro
     // Load
     auto nSlot = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SWMG_GetSwoopUpgrade");
+    // Execute: persisted party swoop upgrade level (PT_SWOOP1-3), available outside a race too.
+    const auto &upgrades = ctx.game.party().persistedState().swoopUpgrades;
+    return Variable::ofInt(nSlot >= 0 && nSlot < static_cast<int>(upgrades.size()) ? static_cast<int>(upgrades[nSlot]) : 0);
 }
 
 static Variable SWMG_GetTrackPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oFollower = getObject(args, 0, ctx);
-
-    // Transform
+    auto follower = followerArg(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("SWMG_GetTrackPosition");
+    return Variable::ofVector(follower ? activeTurret(ctx)->trackPosition(*follower) : glm::vec3(0.0f));
 }
 
 static Variable SWMG_SetFollowerPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto vPos = getVector(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SWMG_SetFollowerPosition");
+    if (!activePlayer(ctx)) {
+        return Variable::ofVector(glm::vec3(0.0f));
+    }
+    auto &aim = activeTurret(ctx)->aim();
+    aim.setOffset(vPos);
+    return Variable::ofVector(aim.offset());
 }
 
 static Variable SWMG_DestroyMiniGameObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1077,20 +1083,20 @@ static Variable SWMG_SetJumpSpeed(const std::vector<Variable> &args, const Routi
     // Load
     auto fSpeed = getFloat(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SWMG_SetJumpSpeed");
+    if (activePlayer(ctx)) {
+        activeTurret(ctx)->setJumpSpeed(fSpeed);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SWMG_PlayerApplyForce(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto vForce = getVector(args, 0);
+    (void)vForce;
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SWMG_PlayerApplyForce");
+    // Execute: a turret rides its rail and aims by angle; external force does not displace it.
+    return Variable::ofNull();
 }
 
 // The swoop race runs on MinigameSession, the turret on Turret. Every SWMG_
@@ -2093,10 +2099,11 @@ static Variable SWMG_SetJumpSpeed(const std::vector<Variable> &args, const Routi
 static Variable SWMG_PlayerApplyForce(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto vForce = getVector(args, 0);
-    (void)vForce;
 
     // Execute
-    // intentionally stubbed: the player moves along its track by steering only; there is no force model to push it
+    if (auto session = mgSession(ctx)) {
+        session->applyPlayerForce(vForce);
+    }
     return Variable::ofNull();
 }
 
