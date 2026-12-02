@@ -1,0 +1,52 @@
+# Build and run the full upstream gtest suite (the 'tests' target) once a night.
+# It is too heavy for every pull request: the compiler runs out of heap at full parallelism, so ninja is capped.
+name: nightly-tests
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-tests:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      VCPKG_ROOT: C:/vcpkg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare vcpkg binary cache
+        shell: pwsh
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg-binary-cache
+        run: New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+      - name: Cache vcpkg binary packages
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-binary-cache
+          key: vcpkg-windows-${{ hashFiles('modern/build-x64.ps1', 'modern/triplets/**') }}
+          restore-keys: vcpkg-windows-
+      # Installs the dependencies and configures build-x64-tests (with the full 'tests' target), then runs the quick suite.
+      - name: Configure and run modern_tests
+        shell: pwsh
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg-binary-cache
+        run: ./modern/build-x64.ps1 -Tests
+      - name: Build the full tests target
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          foreach ($line in (cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set")) {
+            if ($line -match '^([^=]+)=(.*)$') { Set-Item -Path ("env:" + $matches[1]) -Value $matches[2] }
+          }
+          # -j2 keeps the MSVC working sets under the runner's 16 GB; the default (one job per core) ran the compiler out of heap.
+          cmake --build build-x64-tests --target tests -- -j2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run the full tests
+        shell: pwsh
+        run: |
+          ./build-x64-tests/bin/tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
