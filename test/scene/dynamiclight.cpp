@@ -78,12 +78,14 @@ TEST(DynamicLight, reattachingMovesTheLightWithoutMakingNodes) {
     DynamicLightFixture f;
     auto first = f.newHost();
     auto second = f.newHost();
+    auto firstNode = first->getNodeByName("host_root");
+    auto secondNode = second->getNodeByName("host_root");
     DynamicLight light(*f.scene);
     light.attachTo(*first, "host_root");
-    EXPECT_EQ(first.get(), light.model().parent());
+    EXPECT_EQ(firstNode, light.model().parent());
     light.attachTo(*second, "host_root");
-    EXPECT_EQ(second.get(), light.model().parent());
-    EXPECT_EQ(0u, first->children().count(&light.model()));
+    EXPECT_EQ(secondNode, light.model().parent());
+    EXPECT_EQ(0u, firstNode->children().count(&light.model()));
     light.detach();
     EXPECT_EQ(nullptr, light.model().parent());
 }
