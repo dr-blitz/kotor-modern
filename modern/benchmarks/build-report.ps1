@@ -61,29 +61,39 @@ foreach ($scene in @($summary.scenes)) {
     $viewpoints = New-Object Collections.Generic.List[object]
     if ($reference) {
         foreach ($shot in @($reference.shots)) {
-            if (-not $shot.png) { continue }
+            if ($shot.isFlicker -or -not $shot.png) { continue }
             $images = [ordered]@{}
             foreach ($name in $names) {
                 $run = Get-Run $summary $scene $name
-                $match = @($run.shots | Where-Object { $_.name -eq $shot.name -and $_.png }) | Select-Object -First 1
+                $match = @($run.shots | Where-Object { $_.name -eq $shot.name -and -not $_.isFlicker -and $_.png }) | Select-Object -First 1
                 if ($match) { $images[$name] = "$name/$scene/shots/$($match.png)" }
             }
             $viewpoints.Add([ordered]@{ name = $shot.name; images = $images; diff = $shot.diffVsClassic })
         }
     }
+    $sceneGame = if ($info.game) { $info.game.ToUpperInvariant() } else { 'K1' }
     $scenes.Add([ordered]@{
-        name = $scene; title = $info.title; shows = $info.shows; look = $info.look
+        name = $scene; game = $sceneGame; title = $info.title; shows = $info.shows; look = $info.look
         profiles = $names; viewpoints = $viewpoints
     })
     foreach ($run in $runs) {
         $old = Get-Run $baseline $scene $run.profile
+        $pair = if ($summary.compare -and $summary.compare.pairs) {
+            @($summary.compare.pairs | Where-Object { $_.scene -eq $scene -and $_.profile -eq $run.profile }) | Select-Object -First 1
+        } else { $null }
         $t = $run.timings
+        $f = $run.flicker
+        $fOld = if ($old) { $old.flicker } else { $null }
+        $deltaFlicker = if ($pair -and $null -ne $pair.deltaFlicker) { $pair.deltaFlicker } elseif ($f -and $fOld) { [math]::Round($f.meanLumaDelta - $fOld.meanLumaDelta, 4) } else { $null }
         $rows.Add([ordered]@{
             scene = $scene; profile = $run.profile; exitCode = $run.exitCode
             fps = if ($t) { $t.fps } else { $null }; avgMs = if ($t) { $t.avgMs } else { $null }
             p95Ms = if ($t) { $t.p95Ms } else { $null }; p99Ms = if ($t) { $t.p99Ms } else { $null }
             low1Fps = if ($t) { $t.low1Fps } else { $null }
+            flicker = if ($f) { $f.meanLumaDelta } else { $null }
             deltaFps = if ($t -and $old -and $old.timings) { [math]::Round($t.fps - $old.timings.fps, 1) } else { $null }
+            deltaFlicker = $deltaFlicker
+            maxDiffBase = if ($pair) { $pair.maxDiffVsBaseline } else { $null }
             flags = @($run.unsupportedFlags) -join ' '
         })
     }
@@ -92,8 +102,13 @@ foreach ($scene in @($summary.scenes)) {
 $data = [ordered]@{
     # Leaf names only: the report is shared, and full paths describe the machine that ran it.
     createdAt = $summary.createdAt; engine = (Split-Path -Leaf $summary.engine); engineSha = $summary.engineSha256
-    game = (Split-Path -Leaf $summary.game); gameSource = $summary.gameSource; resolution = "$($summary.width)x$($summary.height)"
-    baseline = [bool]$baseline; gate = $summary.gate; rows = $rows; scenes = $scenes
+    game = (Split-Path -Leaf $summary.game); gameSource = $summary.gameSource
+    gameK2 = if ($summary.gameK2) { Split-Path -Leaf $summary.gameK2 } else { $null }
+    resolution = "$($summary.width)x$($summary.height)"
+    baseline = [bool]$baseline
+    baselineLeaf = if ($baseline) { Split-Path -Leaf (Resolve-Path -LiteralPath $CompareWith).Path } else { $null }
+    classicMaxDiff = if ($summary.compare) { $summary.compare.classicMaxDiff } else { $null }
+    gate = $summary.gate; rows = $rows; scenes = $scenes
 }
 # "</" inside a script block would end it early.
 $json = ($data | ConvertTo-Json -Depth 10 -Compress) -replace '</', '<\/'
@@ -160,12 +175,12 @@ footer { padding: 18px 24px 30px; color: #5f6a7a; font-size: 12px }
 <div id="gate"></div>
 <section id="scenes"></section>
 <section>
-  <h2>Frame times</h2>
+  <h2>Frame times and flicker</h2>
   <table>
-    <thead><tr><th>Scene</th><th>Profile</th><th class="num">FPS</th><th class="num">Avg ms</th><th class="num">p95 ms</th><th class="num">p99 ms</th><th class="num">1% low FPS</th><th class="num" id="deltaHead">Delta FPS</th><th>Dropped flags</th></tr></thead>
+    <thead><tr><th>Scene</th><th>Profile</th><th class="num">FPS</th><th class="num">Avg ms</th><th class="num">p95 ms</th><th class="num">p99 ms</th><th class="num">1% low FPS</th><th class="num">Flicker</th><th class="num" id="deltaHead">Delta FPS</th><th class="num" id="deltaFlickerHead">Delta Flicker</th><th class="num" id="diffBaseHead">Max Diff vs Base</th><th>Dropped flags</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
-  <p class="note">1% low is the mean of the slowest 1% of frames and includes capture and scene-load stalls (the engine writes a 1080p TGA and settles between viewpoints), so it reads far below the average; p95 and p99 are the steadier tail figures. Compare profiles of one scene, not scenes with each other.</p>
+  <p class="note">1% low is the mean of the slowest 1% of frames and includes capture and scene-load stalls (the engine writes a TGA and settles between viewpoints), so it reads far below the average; p95 and p99 are the steadier tail figures. Flicker is the mean frame-to-frame luminance delta (0-255) across static-camera burst captures (lower is steadier). Compare profiles of one scene, not scenes with each other.</p>
 </section>
 <footer>Click a shot for the full-screen viewer. Images are loaded from this folder, so keep report.html beside the profile folders.</footer>
 <div id="viewer">
@@ -193,8 +208,8 @@ $part2 = @'
   document.title = 'benchmark report ' + data.createdAt;
   var meta = document.getElementById('meta');
   meta.appendChild(el('div', null, 'engine ' + data.engine + '  sha256 ' + data.engineSha));
-  meta.appendChild(el('div', null, 'game ' + data.game + ' (' + data.gameSource + ')  at ' + data.resolution));
-  meta.appendChild(el('div', null, 'run ' + data.createdAt));
+  meta.appendChild(el('div', null, 'game ' + data.game + (data.gameK2 ? ' + ' + data.gameK2 : '') + ' (' + data.gameSource + ')  at ' + data.resolution));
+  meta.appendChild(el('div', null, 'run ' + data.createdAt + (data.baseline ? '  baseline ' + data.baselineLeaf + (data.classicMaxDiff !== null && data.classicMaxDiff !== undefined ? '  classicMaxDiff ' + data.classicMaxDiff : '') : '')));
   var gate = document.getElementById('gate');
   gate.className = 'gate ' + (data.gate && data.gate.passed ? 'pass' : 'fail');
   if (data.gate && data.gate.passed) {
@@ -205,16 +220,26 @@ $part2 = @'
     ((data.gate && data.gate.failures) || ['unknown']).forEach(function (f) { ul.appendChild(el('li', null, f)); });
     gate.appendChild(ul);
   }
-  if (!data.baseline) { document.getElementById('deltaHead').textContent = ''; }
+  if (!data.baseline) {
+    document.getElementById('deltaHead').textContent = '';
+    document.getElementById('deltaFlickerHead').textContent = '';
+    document.getElementById('diffBaseHead').textContent = '';
+  }
   var rows = document.getElementById('rows');
   data.rows.forEach(function (r) {
     var tr = el('tr');
     tr.appendChild(cell(r.scene, ''));
     tr.appendChild(cell(r.profile, ''));
-    [r.fps, r.avgMs, r.p95Ms, r.p99Ms, r.low1Fps].forEach(function (v) { tr.appendChild(cell(v)); });
+    [r.fps, r.avgMs, r.p95Ms, r.p99Ms, r.low1Fps, r.flicker].forEach(function (v) { tr.appendChild(cell(v)); });
     var d = data.baseline ? cell(r.deltaFps) : el('td');
     if (r.deltaFps < 0) { d.classList.add('bad'); } else if (r.deltaFps > 0) { d.classList.add('good'); }
     tr.appendChild(d);
+    var df = data.baseline ? cell(r.deltaFlicker) : el('td');
+    if (r.deltaFlicker > 0) { df.classList.add('bad'); } else if (r.deltaFlicker < 0) { df.classList.add('good'); }
+    tr.appendChild(df);
+    var md = data.baseline ? cell(r.maxDiffBase) : el('td');
+    if (r.profile === 'classic' && r.maxDiffBase > 0) { md.classList.add('bad'); }
+    tr.appendChild(md);
     tr.appendChild(cell(r.flags || '-', ''));
     if (r.exitCode) { tr.classList.add('bad'); }
     rows.appendChild(tr);
@@ -310,7 +335,7 @@ $part2 = @'
   var host = document.getElementById('scenes');
   data.scenes.forEach(function (s) {
     var box = el('div', 'scene');
-    box.appendChild(el('h2', null, s.title || s.name));
+    box.appendChild(el('h2', null, (s.title || s.name) + (s.game ? ' [' + s.game + ']' : '')));
     [['Shows ', s.shows], ['Look at ', s.look], ['Profiles ', s.profiles.join(', ')]].forEach(function (pair) {
       var p = el('p', 'cap'); p.appendChild(el('b', null, pair[0])); p.appendChild(document.createTextNode(pair[1])); box.appendChild(p);
     });

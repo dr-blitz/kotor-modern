@@ -1,0 +1,36 @@
+# title: KOTOR 2 docking bay grates (Telos Citadel Station)
+# shows: Perforated metal docking bay flooring, industrial ramp and backlit upper wall vents in KOTOR 2.
+# look: Grate aliasing under low oblique angles, vent emissives and soft shadow contrast across the ramp.
+# game: k2
+# compare: showcase-nogi, showcase-nocontact, showcase-noparallax
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp 201tel
+pause 600
+skipmovie
+camera free
+campos -13.5 11.5 15.2
+camlook -6.5 4.5 14.6
+pause 40
+capture shots/a-grate-ramp.tga 1
+capture shots/flicker-01.tga 1
+pause 2
+capture shots/flicker-02.tga 1
+pause 2
+capture shots/flicker-03.tga 1
+pause 2
+capture shots/flicker-04.tga 1
+pause 2
+capture shots/flicker-05.tga 1
+campos -10.5 9.0 14.3
+camlook -3.0 2.5 14.8
+pause 40
+capture shots/b-low-grate.tga 1
+campos -11.5 4.5 15.6
+camlook -6.0 10.5 16.0
+pause 40
+capture shots/c-balcony-vents.tga 1
+quit

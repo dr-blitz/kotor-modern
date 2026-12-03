@@ -1,0 +1,46 @@
+# title: Particles, Force aura and saber light (Kashyyyk walkways)
+# shows: Waterfall mist particles, glowing walkway lanterns, alpha-tested vines and a lit green lightsaber alongside a Force cast.
+# look: Translucent particle softness against sky and foliage, emissive lanterns under tone mapping and saber spill on wood.
+# game: k1
+# compare: showcase-nosaber, showcase-nogi, showcase-nocontact
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp kas_m23aa
+pause 600
+skipmovie
+spawncreature p_bastilla 9001
+pause 30
+selectobjectbyid 9001
+setposition 72.0 126.0 48.0
+pause 30
+lightsabers 0 g_w_lghtsbr03
+pause 30
+lightsabers 1
+pause 30
+camera free
+campos 68.5 123.0 50.0
+camlook 74.0 130.0 49.0
+castspellatobject 4 1
+pause 20
+capture shots/a-lanterns-waterfall.tga 1
+capture shots/flicker-01.tga 1
+pause 2
+capture shots/flicker-02.tga 1
+pause 2
+capture shots/flicker-03.tga 1
+pause 2
+capture shots/flicker-04.tga 1
+pause 2
+capture shots/flicker-05.tga 1
+campos 74.8 124.2 49.4
+camlook 70.5 129.0 49.0
+pause 40
+capture shots/b-saber-canopy.tga 1
+campos 70.5 129.5 49.6
+camlook 79.0 124.0 50.2
+pause 40
+capture shots/c-vines-mist.tga 1
+quit

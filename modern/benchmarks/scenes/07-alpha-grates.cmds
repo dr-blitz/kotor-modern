@@ -1,0 +1,36 @@
+# title: Alpha-tested metal grates (Taris sewers)
+# shows: Long perspective view across perforated metal walkway grating lit by wall strips in a dim sewer tunnel.
+# look: Moire, crawl and hashed-alpha sparkle across the distant grate holes between classic and modern profiles.
+# game: k1
+# compare: showcase-nogi, showcase-nocontact, showcase-noparallax
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp tar_m05aa
+pause 600
+skipmovie
+camera free
+campos 294.7 181.5 29.6
+camlook 294.7 169.0 28.4
+pause 40
+capture shots/a-grate-corridor.tga 1
+capture shots/flicker-01.tga 1
+pause 2
+capture shots/flicker-02.tga 1
+pause 2
+capture shots/flicker-03.tga 1
+pause 2
+capture shots/flicker-04.tga 1
+pause 2
+capture shots/flicker-05.tga 1
+campos 294.7 178.0 29.2
+camlook 294.7 166.0 28.2
+pause 40
+capture shots/b-grate-grazing.tga 1
+campos 292.8 182.0 29.5
+camlook 296.0 171.0 28.6
+pause 40
+capture shots/c-side-rail.tga 1
+quit

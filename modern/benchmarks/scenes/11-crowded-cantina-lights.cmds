@@ -1,0 +1,36 @@
+# title: Crowded cantina and point lights (Anchorhead Cantina)
+# shows: Multiple patrons and guards around a backlit bar beneath skylight shafts, illuminated drink tubs and perforated floor grates.
+# look: Overlapping analytic lights on walls and NPCs, falloff cutoff smoothness and floor grate aliasing.
+# game: k1
+# compare: showcase-nogi, showcase-nocontact, showcase-noshadowsoft
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp tat_m17ad
+pause 600
+skipmovie
+camera free
+campos 6.2 3.8 2.2
+camlook -2.0 2.0 1.6
+pause 40
+capture shots/a-cantina-floor.tga 1
+capture shots/flicker-01.tga 1
+pause 2
+capture shots/flicker-02.tga 1
+pause 2
+capture shots/flicker-03.tga 1
+pause 2
+capture shots/flicker-04.tga 1
+pause 2
+capture shots/flicker-05.tga 1
+campos 4.0 6.5 2.3
+camlook -4.0 -2.0 2.0
+pause 40
+capture shots/b-bar-skylights.tga 1
+campos 1.0 -3.5 2.0
+camlook -6.0 4.0 1.6
+pause 40
+capture shots/c-patrons-table.tga 1
+quit

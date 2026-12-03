@@ -1,0 +1,36 @@
+# title: Alpha-tested grass and evening sky (Dantooine)
+# shows: Dense alpha-tested grass blades, brush, standing stones and distant horizon trees under low evening light.
+# look: Shimmer along thin grass blades and foliage edges in motion and across consecutive static frames.
+# game: k1
+# compare: showcase-nogi, showcase-nocontact, showcase-noparallax
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp danm14aa
+pause 600
+skipmovie
+camera free
+campos 162.0 136.0 3.5
+camlook 174.0 146.0 3.2
+pause 40
+capture shots/a-grass-field.tga 1
+campos 165.0 137.0 2.8
+camlook 178.0 144.0 3.4
+pause 40
+capture shots/b-low-brush.tga 1
+capture shots/flicker-01.tga 1
+pause 2
+capture shots/flicker-02.tga 1
+pause 2
+capture shots/flicker-03.tga 1
+pause 2
+capture shots/flicker-04.tga 1
+pause 2
+capture shots/flicker-05.tga 1
+campos 158.0 138.0 4.2
+camlook 146.0 144.0 4.8
+pause 40
+capture shots/c-ridge-trees.tga 1
+quit
