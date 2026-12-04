@@ -23,6 +23,7 @@
 #include "reone/resource/container/keybif.h"
 #include "reone/resource/container/rim.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/system/logutil.h"
 
 namespace reone {
 
@@ -43,6 +44,12 @@ std::unique_ptr<IResourceContainer> open(Source source) {
     auto container = std::make_unique<Container>(std::move(source));
     container->init();
     return container;
+}
+
+ResourceSourceRef makeSourceRef(const ResourceContainerPair &container, const ResourceId &id) {
+    auto ref = ResourceContainerList::sourceRef(container);
+    ref.entryPath = container.provider->locatePath(id).value_or(std::filesystem::path());
+    return ref;
 }
 
 } // namespace
@@ -133,6 +140,9 @@ std::string describe(const ResourceSourceRef &source) {
         text += buckets.at(*source.bucket) + ", ";
     }
     text += owners.at(source.owner) + ")";
+    if (!source.entryPath.empty()) {
+        text += " -> " + source.entryPath.generic_string();
+    }
     return text;
 }
 
@@ -151,11 +161,26 @@ std::optional<Resource> Resources::find(const ResourceId &id) {
 std::optional<Resource> Resources::findExcludingOwners(
     const ResourceId &id,
     const std::set<ResourceOwner> &excludedOwners) {
-    auto container = _containers.resolve(holds(id), excludedOwners);
-    if (!container) {
-        return std::nullopt;
+    for (const auto *container : _containers.candidates(holds(id))) {
+        if (excludedOwners.count(container->owner) != 0) {
+            continue;
+        }
+        try {
+            auto data = container->provider->findResourceData(id);
+            if (data) {
+                return Resource {std::move(*data), makeSourceRef(*container, id)};
+            }
+            warn("Failed to read resource " + id.string() + " from " +
+                 describe(makeSourceRef(*container, id)) + "; trying next source",
+                 LogChannel::Resources);
+        } catch (const std::exception &ex) {
+            warn("Error reading resource " + id.string() + " from " +
+                 describe(makeSourceRef(*container, id)) + ": " + ex.what() +
+                 "; trying next source",
+                 LogChannel::Resources);
+        }
     }
-    return Resource {*container->provider->findResourceData(id), ResourceContainerList::sourceRef(*container)};
+    return std::nullopt;
 }
 
 std::optional<ResourceSourceRef> Resources::locate(const ResourceId &id) const {
@@ -163,13 +188,13 @@ std::optional<ResourceSourceRef> Resources::locate(const ResourceId &id) const {
     if (!container) {
         return std::nullopt;
     }
-    return ResourceContainerList::sourceRef(*container);
+    return makeSourceRef(*container, id);
 }
 
 std::vector<ResourceSourceRef> Resources::explain(const ResourceId &id) const {
     std::vector<ResourceSourceRef> sources;
     for (auto container : _containers.candidates(holds(id))) {
-        sources.push_back(ResourceContainerList::sourceRef(*container));
+        sources.push_back(makeSourceRef(*container, id));
     }
     return sources;
 }

@@ -637,12 +637,16 @@ std::vector<std::string> ResourceDirector::modFolders() const {
     if (_modsRoot.empty() || !std::filesystem::is_directory(_modsRoot, error)) {
         return names;
     }
-    for (const auto &entry : std::filesystem::directory_iterator(_modsRoot, error)) {
+    std::filesystem::directory_iterator it(
+        _modsRoot, std::filesystem::directory_options::skip_permission_denied, error);
+    const std::filesystem::directory_iterator end;
+    while (!error && it != end) {
+        const auto &entry = *it;
         std::error_code entryError;
-        if (!entry.is_directory(entryError)) {
-            continue;
+        if (!entry.is_symlink(entryError) && !entryError && entry.is_directory(entryError) && !entryError) {
+            names.push_back(entry.path().filename().string());
         }
-        names.push_back(entry.path().filename().string());
+        it.increment(error);
     }
     std::sort(names.begin(), names.end());
     return names;
@@ -673,20 +677,33 @@ ModEntry *ResourceDirector::findMod(const std::string &name) {
 
 void ResourceDirector::mountMods() {
     _resources.clearOwner(ResourceOwner::Mod);
+    _modErrors.clear();
     const auto ordered = modsInMountOrder(_mods);
+    std::size_t mounted = 0;
     for (const ModEntry *entry : ordered) {
         const auto path = _modsRoot / entry->name;
-        std::error_code error;
-        if (!std::filesystem::is_directory(path, error)) {
-            warn("Mod folder is gone: " + entry->name);
+        try {
+            std::error_code error;
+            if (!std::filesystem::is_directory(path, error)) {
+                const std::string reason = error ? error.message() : "Mod folder is missing";
+                _modErrors[entry->name] = reason;
+                warn("Skipping mod '" + entry->name + "': " + reason);
+                continue;
+            }
+            _resources.addFolder(path,
+                                 ResourceOwner::Mod,
+                                 bucketOf(ResourceSourceBucket::LooseDirectory));
+            ++mounted;
+        } catch (const std::exception &ex) {
+            const std::string reason = ex.what();
+            _modErrors[entry->name] = reason.empty() ? "Unknown mount error" : reason;
+            warn("Failed to mount mod '" + entry->name + "': " + _modErrors[entry->name]);
             continue;
         }
-        _resources.addFolder(path,
-                             ResourceOwner::Mod,
-                             bucketOf(ResourceSourceBucket::LooseDirectory));
     }
     if (!ordered.empty()) {
-        info("Mounted " + std::to_string(ordered.size()) + " mod(s); highest priority wins a collision");
+        info("Mounted " + std::to_string(mounted) + " of " + std::to_string(ordered.size()) +
+             " enabled mod(s); highest priority wins a collision");
     }
     reloadMaterialOverrides();
 }
@@ -759,13 +776,20 @@ void ResourceDirector::reloadMaterialOverrides() {
     }
     const auto ordered = modsInMountOrder(_mods);
     for (const ModEntry *entry : ordered) {
+        if (_modErrors.count(entry->name) != 0) {
+            continue;
+        }
         const auto modDir = _modsRoot / entry->name;
         std::error_code error;
         if (!std::filesystem::is_directory(modDir, error)) {
             continue;
         }
-        if (auto modMaterials = findFileIgnoreCase(modDir, "materials.json")) {
-            mergeMaterialOverridesFromFile(*_materialOverrides, *modMaterials);
+        try {
+            if (auto modMaterials = findFileIgnoreCase(modDir, "materials.json")) {
+                mergeMaterialOverridesFromFile(*_materialOverrides, *modMaterials);
+            }
+        } catch (const std::exception &ex) {
+            warn("Failed to read mod materials overrides for '" + entry->name + "': " + ex.what(), LogChannel::Resources);
         }
     }
     if (!_materialOverrides->empty()) {
@@ -779,11 +803,13 @@ std::vector<IResourceDirector::ModStatus> ResourceDirector::mods() const {
     statuses.reserve(_mods.mods.size());
     for (const ModEntry &entry : _mods.mods) {
         const auto found = files.find(entry.name);
+        const auto errFound = _modErrors.find(entry.name);
         statuses.push_back(ModStatus {
             entry.name,
             entry.enabled,
             entry.priority,
-            found == files.end() ? 0 : found->second.size()});
+            found == files.end() ? 0 : found->second.size(),
+            errFound == _modErrors.end() ? std::string {} : errFound->second});
     }
     return statuses;
 }

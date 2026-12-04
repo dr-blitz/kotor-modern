@@ -76,6 +76,7 @@ enum class ResourceSourceForm {
 struct ResourceSourceRef {
     ResourceSourceForm form {ResourceSourceForm::Replacement};
     std::filesystem::path path;
+    std::filesystem::path entryPath;
     std::optional<ResourceSourceBucket> bucket;
     ResourceOwner owner {ResourceOwner::Global};
     ResourceMountToken sequence {0};
@@ -84,6 +85,7 @@ struct ResourceSourceRef {
     bool operator==(const ResourceSourceRef &other) const {
         return form == other.form &&
                path == other.path &&
+               entryPath == other.entryPath &&
                bucket == other.bucket &&
                owner == other.owner &&
                sequence == other.sequence &&

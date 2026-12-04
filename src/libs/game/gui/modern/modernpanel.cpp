@@ -710,6 +710,10 @@ void ModernPanel::drawModsTab(Game &game) {
             ImGui::TextUnformatted(mod.name.c_str());
             ImGui::SameLine();
             ImGui::TextDisabled("(%zu files)", mod.files);
+            if (!mod.mountError.empty()) {
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "[error: %s]", mod.mountError.c_str());
+            }
             ImGui::TableSetColumnIndex(3);
             ImGui::BeginDisabled(i == 0);
             if (ImGui::SmallButton("Up")) {

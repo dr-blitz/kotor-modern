@@ -1177,6 +1177,7 @@ void Game::initConsole() {
     registerConsoleCommand("invulnerability", "toggle god mode for the party", &Game::consoleInvulnerability);
     registerConsoleCommand("whereami", "print the module and the party leader's position", &Game::consoleWhereAmI);
     registerConsoleCommand("explain", "list the sources holding a resource, the one in use first: explain <resref.ext>", &Game::consoleExplain);
+    registerConsoleCommand("whichres", "show which resource source serves <resref.ext>", &Game::consoleExplain);
     registerConsoleCommand("showaabb", "toggle rendering AABB", &Game::consoleShowAABB);
     registerConsoleCommand("showwalkmesh", "toggle rendering walkmesh", &Game::consoleShowWalkmesh);
     registerConsoleCommand("showtriggers", "toggle rendering triggers", &Game::consoleShowTriggers);
@@ -10649,30 +10650,39 @@ void Game::consoleWhereAmI(const ConsoleArgs &args) {
     _console.printLine(str(boost::format("position: (%3.2f, %3.2f, %3.2f)") % position.x % position.y % position.z));
 }
 
-// Every line goes to the log as well as the console, so the answer can be
-// passed on.
-void Game::consoleExplain(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "resref.ext");
-    std::string name(*args[1]);
-    auto dot = name.find_last_of('.');
-    auto type = dot == std::string::npos ? ResType::Invalid : getResTypeByExt(boost::to_lower_copy(name.substr(dot + 1)), false);
+void Game::explainResource(std::string_view name,
+                           const std::function<void(const std::string &)> &print,
+                           std::string_view usagePrefix) const {
+    const auto dot = name.find_last_of('.');
+    const auto type = dot == std::string_view::npos
+                          ? ResType::Invalid
+                          : getResTypeByExt(boost::to_lower_copy(std::string(name.substr(dot + 1))), false);
     if (type == ResType::Invalid) {
-        throw std::invalid_argument("usage: explain resref.ext, with the extension of a resource type");
+        throw std::invalid_argument(
+            "usage: " + std::string(usagePrefix) + " resref.ext, with the extension of a resource type");
     }
-    ResourceId id(name.substr(0, dot), type);
-    auto print = [this](const std::string &line) {
-        _console.printLine(line);
-        info(line, LogChannel::Resources);
-    };
-    auto sources = _services.resource.resources.explain(id);
+    const ResourceId id(std::string(name.substr(0, dot)), type);
+    const auto sources = _services.resource.resources.explain(id);
     if (sources.empty()) {
         print(id.string() + ": no source holds it");
         return;
     }
-    print(id.string() + ": read from the first of " + std::to_string(sources.size()));
-    for (size_t i = 0; i < sources.size(); ++i) {
-        print("  " + std::to_string(i + 1) + ". " + describe(sources[i]));
+    print(id.string() + ": read from #1 of " + std::to_string(sources.size()) + " (winner first, rest shadowed):");
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        const std::string tag = (i == 0) ? "[WINNER] " : "";
+        print("  " + std::to_string(i + 1) + ". " + tag + describe(sources[i]));
     }
+}
+
+// Every line goes to the log as well as the console, so the answer can be
+// passed on.
+void Game::consoleExplain(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 1, "resref.ext");
+    auto print = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line, LogChannel::Resources);
+    };
+    explainResource(*args[1], print, args[0].value());
 }
 
 // Load-order mods, from the command line. Every subcommand is what the Mods
@@ -10702,8 +10712,12 @@ void Game::consoleMods(const ConsoleArgs &args) {
         print("mods: " + std::to_string(mods.size()) + " known from " + director.modsRoot().string() +
               ", order " + director.modsFile().string());
         for (const auto &mod : mods) {
-            print("  " + std::to_string(mod.priority) + " " + mod.name +
-                  (mod.enabled ? " enabled" : " disabled") + " (" + std::to_string(mod.files) + " files)");
+            std::string line = "  " + std::to_string(mod.priority) + " " + mod.name +
+                               (mod.enabled ? " enabled" : " disabled") + " (" + std::to_string(mod.files) + " files)";
+            if (!mod.mountError.empty()) {
+                line += " [ERROR: " + mod.mountError + "]";
+            }
+            print(line);
         }
         for (const auto &collision : director.modCollisions()) {
             print("  collision " + collision.file + ": " + joined(collision.mods) + " (first wins)");
@@ -10712,23 +10726,7 @@ void Game::consoleMods(const ConsoleArgs &args) {
     }
     if (subcommand == "explain") {
         consoleCheckUsage(args, 2, 2, "explain <resref.ext>");
-        const std::string name(*args[2]);
-        const auto dot = name.find_last_of('.');
-        const auto type = dot == std::string::npos
-                              ? ResType::Invalid
-                              : getResTypeByExt(boost::to_lower_copy(name.substr(dot + 1)), false);
-        if (type == ResType::Invalid) {
-            throw std::invalid_argument("usage: mods explain resref.ext, with an extension of a resource type");
-        }
-        const auto sources = _services.resource.resources.explain(ResourceId(name.substr(0, dot), type));
-        if (sources.empty()) {
-            print(name + ": no source holds it");
-            return;
-        }
-        print(name + ": read from the first of " + std::to_string(sources.size()));
-        for (std::size_t i = 0; i < sources.size(); ++i) {
-            print("  " + std::to_string(i + 1) + ". " + describe(sources[i]));
-        }
+        explainResource(*args[2], print, "mods explain");
         return;
     }
     if (subcommand == "reload") {

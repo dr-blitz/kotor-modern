@@ -21,10 +21,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <system_error>
 
 #include <boost/json.hpp>
+
+#include "reone/resource/id.h"
+#include "reone/resource/typeutil.h"
 
 namespace reone {
 
@@ -47,6 +51,27 @@ void renumber(ModSettings &settings) {
 bool isPlainFolderName(const std::string &name) {
     return !name.empty() && name != "." && name != ".." &&
            name.find_first_of("/\\") == std::string::npos;
+}
+
+/// Returns canonical "<lowercase_resref>.<canonical_ext>" matching FolderResourceContainer's
+/// ResourceId indexing, or nullopt for non-resource / engine-config files.
+std::optional<std::string> canonicalResourceKey(const std::string &relPath) {
+    const auto slash = relPath.find_last_of("/\\");
+    const std::string filename = lowerAscii(slash == std::string::npos ? relPath : relPath.substr(slash + 1));
+    if (filename.empty() || filename == "materials.json") {
+        return std::nullopt;
+    }
+    const auto dot = filename.find_last_of('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= filename.size()) {
+        return std::nullopt;
+    }
+    const std::string stem = filename.substr(0, dot);
+    const std::string ext = filename.substr(dot + 1);
+    const ResType type = getResTypeByExt(ext, false);
+    if (type == ResType::Invalid) {
+        return std::nullopt;
+    }
+    return ResourceId(stem, type).string();
 }
 
 } // namespace
@@ -145,10 +170,9 @@ std::vector<ModCollision> findCollisions(
     const std::map<std::string, std::vector<std::string>> &filesByMod) {
 
     // Mod order is the resolution order: the first enabled mod that ships a
-    // file is the one whose copy wins.
+    // resource is the one whose copy wins.
     std::map<std::string, std::vector<std::string>> modsByFile;
     for (const ModEntry &entry : settings.mods) {
-
         if (!entry.enabled) {
             continue;
         }
@@ -156,8 +180,17 @@ std::vector<ModCollision> findCollisions(
         if (found == filesByMod.end()) {
             continue;
         }
+        std::set<std::string> modKeys;
         for (const std::string &file : found->second) {
-            modsByFile[file].push_back(entry.name);
+            if (auto key = canonicalResourceKey(file)) {
+                modKeys.insert(std::move(*key));
+            }
+        }
+        for (const std::string &key : modKeys) {
+            auto &owners = modsByFile[key];
+            if (std::find(owners.begin(), owners.end(), entry.name) == owners.end()) {
+                owners.push_back(entry.name);
+            }
         }
     }
 
