@@ -100,8 +100,8 @@ $ErrorActionPreference = 'Stop'
 
 # The showcase look as flag/value pairs, in command-line order. The A/B profiles are generated from it.
 $showcaseFlags = [ordered]@{
-    '--pbr' = '1'; '--lighting' = '1'; '--exposure' = '0.2'; '--ssao' = '1'; '--ssr' = '0'; '--bloom' = '1'
-    '--fxaa' = '1'; '--sharpen' = '1'; '--shadowres' = '2'; '--shadowsoftness' = '1.5'; '--ssgi' = '1.5'
+    '--pbr' = '1'; '--lighting' = '1'; '--exposure' = '0.2'; '--auto-exposure' = '0'; '--ssao' = '1'; '--ssr' = '0'; '--bloom' = '1'
+    '--fxaa' = '1'; '--taa' = '0'; '--sharpen' = '1'; '--shadowres' = '2'; '--shadowsoftness' = '1.5'; '--ssgi' = '1.5'
     '--contactshadows' = '1'; '--materialdetail' = '1.3'; '--parallax' = '1'; '--subsurface' = '0.8'; '--saberlight' = '1.25'
 }
 # Profile name -> the flags that differ from showcase.
