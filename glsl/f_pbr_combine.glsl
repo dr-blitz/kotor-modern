@@ -23,6 +23,12 @@ uniform float uContactShadows;
 const float kBakedShadowDepth = 0.6;
 // Wrap lighting strength on skin, 0 to 1.
 uniform float uSubsurface;
+#ifdef R_LIGHTING_MODERN
+// Ray-traced dynamic light shadows: channel k of sRTShadows is the visibility of light uRTShadowLightIndices[k] (-1 = none).
+uniform float uRTShadowsEnabled;
+uniform vec4 uRTShadowLightIndices;
+uniform sampler2D sRTShadows;
+#endif
 
 uniform sampler2D sMainTex;
 uniform sampler2D sLightmap;
@@ -154,6 +160,9 @@ void main() {
         // shortcut: contact shadows march for the first lights that matter at this pixel, not the strongest overall;
         // upgrade by ranking lights per frame on the CPU.
         int contactBudget = 3;
+        bool rtShadows = uRTShadowsEnabled > 0.5;
+        vec4 rtVisibility = rtShadows ? texelFetch(sRTShadows, ivec2(gl_FragCoord.xy), 0) : vec4(1.0);
+        ivec4 rtLightIndices = ivec4(uRTShadowLightIndices);
 #endif
 
         // lights
@@ -183,6 +192,18 @@ void main() {
                 }
                 float attenuation = lightAttenuationModern(uLights[i], lightDist);
                 vec3 radiance = uLights[i].multiplier * attenuation * gammaToLinear(uLights[i].color.rgb);
+#ifdef R_LIGHTING_MODERN
+                // A ray-traced light is shadowed by its RT visibility and needs no contact shadow march.
+                bool rtShadowed = false;
+                if (rtShadows) {
+                    for (int k = 0; k < 4; ++k) {
+                        if (rtLightIndices[k] == i) {
+                            radiance *= rtVisibility[k];
+                            rtShadowed = true;
+                        }
+                    }
+                }
+#endif
                 if (uLights[i].ambientOnly) {
 #ifdef R_LIGHTING_MODERN
                     if (!bakedStaticLight) {
@@ -198,7 +219,7 @@ void main() {
                     float NdotL = max(0.0, dot(normal, L));
                     float NdotH = max(0.0, dot(normal, H));
 #ifdef R_LIGHTING_MODERN
-                    if (!bakedStaticLight && uContactShadows > 0.0 && contactBudget > 0 && NdotL > 0.05 && rgbToLuma(radiance) * NdotL > 0.02) {
+                    if (!bakedStaticLight && !rtShadowed && uContactShadows > 0.0 && contactBudget > 0 && NdotL > 0.05 && rgbToLuma(radiance) * NdotL > 0.02) {
                         --contactBudget;
                         radiance *= 1.0 - contactShadow(eyePos + eyeNormal * 0.03, mat3(uView) * L, lightDist, sGBufDepth);
                     }

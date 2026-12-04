@@ -27,6 +27,7 @@ namespace reone {
 namespace graphics {
 
 class Dlaa;
+class RtShadows;
 
 }
 
@@ -177,6 +178,11 @@ private:
     glm::vec3 _currCameraPos {0.0f};
     glm::vec3 _currCameraForward {0.0f, 0.0f, -1.0f};
 
+    /** The combine reads the RT shadow mask this frame; channel k shadows shader light _rtShadowLightIndices[k]. */
+    bool _rtShadowsActive {false};
+    glm::vec4 _rtShadowLightIndices {-1.0f};
+    uint32_t _rtFrameIndex {0};
+
     void initRenderTargets();
     void initSSAOSamples();
 
@@ -186,6 +192,7 @@ private:
     void renderSSGI();
     bool giActive() const;
     void applyDLAA(graphics::Dlaa &dlaa);
+    bool applyRtShadows(graphics::RtShadows &rtShadows, const RtShadowInputs &inputs);
     void applyTAA();
     void drawVelocity(graphics::Framebuffer &dst, float debugGain);
     void applyBloom(graphics::Texture &scene, graphics::Framebuffer &destination, float threshold, float intensity);

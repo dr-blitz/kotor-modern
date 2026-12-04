@@ -244,6 +244,14 @@ void Context::bindTexture(Texture &texture, int unit) {
     texture.bind();
 }
 
+void Context::bindTexture2DGL(uint32_t textureGL, int unit) {
+    if (_activeTexUnit != unit) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        _activeTexUnit = unit;
+    }
+    glBindTexture(GL_TEXTURE_2D, textureGL);
+}
+
 void Context::pushViewport(glm::ivec4 viewport) {
     setViewport(viewport);
     _viewports.push(std::move(viewport));

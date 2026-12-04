@@ -31,6 +31,7 @@
 #include "reone/game/menupresentation.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/rtshadows.h"
+#include "reone/graphics/uniforms.h"
 
 using namespace reone;
 using namespace reone::graphics;
@@ -181,6 +182,44 @@ TEST(RtShadows, ranks_large_multiplier_times_radius_without_float_overflow) {
     EXPECT_EQ(1, selected[1].lightIndex);
 }
 
+TEST(RtShadows, light_candidates_mirror_shader_lights_by_index) {
+    GlobalUniformsLight lights[3];
+    lights[0].position = glm::vec4(1.0f, 2.0f, 3.0f, 1.0f);
+    lights[0].radius = 5.0f;
+    lights[0].multiplier = 2.0f;
+    lights[0].dynamicType = 1;
+    lights[1].position = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+    lights[1].ambientOnly = 1;
+    lights[2].position = glm::vec4(4.0f, 0.0f, 0.0f, 1.0f);
+    lights[2].radius = 8.0f;
+    lights[2].dynamicType = 0;
+
+    const auto candidates = rtLightCandidates(lights, 2);
+    ASSERT_EQ(2u, candidates.size());
+    EXPECT_EQ(0, candidates[0].lightIndex);
+    EXPECT_EQ(glm::vec3(1.0f, 2.0f, 3.0f), candidates[0].position);
+    EXPECT_FLOAT_EQ(5.0f, candidates[0].radius);
+    EXPECT_FLOAT_EQ(2.0f, candidates[0].multiplier);
+    EXPECT_FALSE(candidates[0].ambientOnly);
+    EXPECT_FALSE(candidates[0].directional);
+    EXPECT_EQ(1, candidates[0].dynamicType);
+    EXPECT_EQ(1, candidates[1].lightIndex);
+    EXPECT_TRUE(candidates[1].ambientOnly);
+    EXPECT_TRUE(candidates[1].directional);
+    EXPECT_TRUE(rtLightCandidates(lights, 0).empty());
+}
+
+TEST(RtShadows, packs_selected_light_indices_per_mask_channel) {
+    EXPECT_EQ(glm::vec4(-1.0f), rtShadowLightIndices({}));
+    EXPECT_EQ(glm::vec4(7.0f, 2.0f, -1.0f, -1.0f),
+              rtShadowLightIndices({RtSelectedLight {7, glm::vec3(0.0f), 1.0f}, RtSelectedLight {2, glm::vec3(0.0f), 1.0f}}));
+    std::vector<RtSelectedLight> five;
+    for (int i = 0; i < 5; ++i) {
+        five.push_back(RtSelectedLight {i + 10, glm::vec3(0.0f), 1.0f});
+    }
+    EXPECT_EQ(glm::vec4(10.0f, 11.0f, 12.0f, 13.0f), rtShadowLightIndices(five));
+}
+
 TEST(RtShadows, singleton_handles_missing_context_and_empty_inputs_safely) {
     EXPECT_EQ(4, kMaxRtShadowLights);
 
@@ -194,5 +233,7 @@ TEST(RtShadows, singleton_handles_missing_context_and_empty_inputs_safely) {
     EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 0u, {}, {}, {}));
     EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 1u, {RtSelectedLight {0, glm::vec3(0.0f), 5.0f}}, {}, {}));
     EXPECT_EQ(0u, rt.shadowTextureGL());
+    rt.invalidateScene();
+    EXPECT_FALSE(rt.beginFrame(nullptr, glm::ivec2(1280, 720)));
     rt.endFrame();
 }

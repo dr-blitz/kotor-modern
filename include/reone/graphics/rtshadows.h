@@ -29,6 +29,7 @@ namespace reone {
 namespace graphics {
 
 class Mesh;
+struct GlobalUniformsLight;
 
 static constexpr int kMaxRtShadowLights = 4;
 
@@ -56,6 +57,12 @@ struct RtSelectedLight {
  * breaking ties deterministically by ascending lightIndex.
  */
 std::vector<RtSelectedLight> selectRtShadowLights(const std::vector<RtLightCandidate> &candidates, const glm::vec3 &cameraPos);
+
+/** Candidates for the first \p count shader lights; candidate i is \p lights[i], so its index is the shader's light index. */
+std::vector<RtLightCandidate> rtLightCandidates(const GlobalUniformsLight *lights, int count);
+
+/** The shader light index per RT mask channel for the combine pass, -1 where a channel has no light. */
+glm::vec4 rtShadowLightIndices(const std::vector<RtSelectedLight> &lights);
 
 /** Static world/prop mesh instance reference for RT acceleration structures. */
 struct RtStaticMeshRef {
@@ -107,6 +114,9 @@ public:
     uint32_t shadowTextureGL() const;
 
     void endFrame() { _frame = false; }
+
+    /** The scene's content was replaced (an area load): the next beginFrame drops cached geometry. */
+    void invalidateScene();
 
 private:
     RtShadows() = default;

@@ -295,15 +295,7 @@ void MeshSceneNode::renderProjectedBeam(IRenderPass &pass) {
 
     beam.sourceVertices.clear();
     if (deformed) {
-        auto bones = buildSkinBoneTransforms();
-        for (const auto &vertex : sourceMesh.vertices()) {
-            glm::vec3 position {0.0f};
-            for (int i = 0; i < 4; ++i) {
-                int boneIndex = std::max(0, (*vertex.boneIndices)[i]);
-                position += glm::vec3 {bones[boneIndex] * glm::vec4 {vertex.position, 1.0f}} * (*vertex.boneWeights)[i];
-            }
-            beam.sourceVertices.push_back(position);
-        }
+        beam.sourceVertices = skinnedPositions();
     } else {
         for (const auto &vertex : sourceMesh.vertices()) {
             beam.sourceVertices.push_back(vertex.position);
@@ -574,6 +566,22 @@ void MeshSceneNode::drawWithMaterial(IRenderPass &pass, Material &material) {
     } else {
         pass.draw(*mesh->mesh, material, _absTransform, _absTransformInv);
     }
+}
+
+std::vector<glm::vec3> MeshSceneNode::skinnedPositions() const {
+    auto bones = buildSkinBoneTransforms();
+    const auto &vertices = _modelNode.mesh()->mesh->vertices();
+    std::vector<glm::vec3> positions;
+    positions.reserve(vertices.size());
+    for (const auto &vertex : vertices) {
+        glm::vec3 position {0.0f};
+        for (int i = 0; i < 4; ++i) {
+            int boneIndex = std::max(0, (*vertex.boneIndices)[i]);
+            position += glm::vec3 {bones[boneIndex] * glm::vec4 {vertex.position, 1.0f}} * (*vertex.boneWeights)[i];
+        }
+        positions.push_back(position);
+    }
+    return positions;
 }
 
 std::vector<glm::mat4> MeshSceneNode::buildSkinBoneTransforms() const {

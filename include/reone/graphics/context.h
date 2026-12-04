@@ -166,6 +166,8 @@ public:
 
     void bindUniformBuffer(UniformBuffer &buffer, int index) override;
     void bindTexture(Texture &texture, int unit = TextureUnits::mainTex) override;
+    /** Binds a 2D texture made outside Texture (an interop image) on \p unit, keeping the unit cache right. */
+    void bindTexture2DGL(uint32_t textureGL, int unit);
 
     const glm::ivec4 &viewport() const override {
         return _viewports.top();

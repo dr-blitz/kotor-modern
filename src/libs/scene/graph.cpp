@@ -27,6 +27,7 @@
 #include "reone/graphics/jitter.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
+#include "reone/graphics/rtshadows.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/textureregistry.h"
 #include "reone/graphics/uniforms.h"
@@ -107,6 +108,10 @@ void SceneGraph::clear() {
     _rainTime = 0.0f;
     if (_renderPipeline) {
         _renderPipeline->invalidateHistory();
+    }
+    // The world scene outlives area loads; its meshes are freed here, so cached RT geometry must go too.
+    if (_name == "main") {
+        RtShadows::instance().invalidateScene();
     }
 }
 
@@ -527,6 +532,38 @@ void SceneGraph::prepareTransparentLeafs() {
     }
 }
 
+// RT shadow casters are the drawn rooms, doors, creatures and placeables; skinned meshes are posed on the CPU.
+// Saber blades glow and cast nothing.
+// shortcut: culled models cast no RT shadow and dangly meshes trace their rest pose; upgrade when off-screen
+// casters or swaying cloth shadows are wanted.
+static void collectRtShadowCasters(const std::vector<MeshSceneNode *> &meshes, RtShadowInputs &inputs) {
+    for (auto *node : meshes) {
+        auto usage = node->model().usage();
+        if (usage != ModelUsage::Room && usage != ModelUsage::Door &&
+            usage != ModelUsage::Creature && usage != ModelUsage::Placeable) {
+            continue;
+        }
+        const auto &modelNode = node->modelNode();
+        auto triMesh = modelNode.mesh();
+        if (!triMesh || !triMesh->mesh || modelNode.isSaberMesh() ||
+            triMesh->mesh->vertices().empty() || triMesh->mesh->faces().empty()) {
+            continue;
+        }
+        if (!modelNode.isSkinMesh()) {
+            inputs.staticMeshes.push_back(RtStaticMeshRef {triMesh->mesh.get(), node->absoluteTransform()});
+            continue;
+        }
+        RtDynamicMeshData dynamic;
+        dynamic.positions = node->skinnedPositions();
+        dynamic.indices.reserve(triMesh->mesh->faces().size() * 3);
+        for (const auto &face : triMesh->mesh->faces()) {
+            dynamic.indices.insert(dynamic.indices.end(), face.vertices.begin(), face.vertices.end());
+        }
+        dynamic.transform = node->absoluteTransform();
+        inputs.dynamicMeshes.push_back(std::move(dynamic));
+    }
+}
+
 static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
 static constexpr float kForceSightFogGrey = 0.65f;
 
@@ -557,6 +594,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
     _frameEffects.taa = false;
+    _frameEffects.rtShadows.reset();
 
     auto cameraNode = this->camera();
     if (cameraNode) {
@@ -579,7 +617,11 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 _frameEffects.taa = true;
             }
         }
-        _graphicsSvc.uniforms.setGlobals([this, &camera, &projection, &projectionInv](auto &globals) {
+        // RT shadows trace the dynamic lights written to the globals below, by their shader light index.
+        const bool rtShadows = _graphicsOpt.pbr && _graphicsOpt.lighting == 1 && _graphicsOpt.rtShadows && _name == "main" &&
+                               dim.x > 0 && dim.y > 0 && RtShadows::instance().available();
+        std::vector<RtLightCandidate> rtCandidates;
+        _graphicsSvc.uniforms.setGlobals([this, &camera, &projection, &projectionInv, rtShadows, &rtCandidates](auto &globals) {
             globals.projection = projection;
             globals.projectionInv = projectionInv;
             globals.cameraViewProjection = camera->projection() * camera->view();
@@ -604,6 +646,9 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 }
                 light.dynamicType = dynamicType;
             }
+            if (rtShadows) {
+                rtCandidates = rtLightCandidates(globals.lights, globals.numLights);
+            }
             if (hasShadowLight()) {
                 computeLightSpaceMatrices();
                 for (int i = 0; i < kNumShadowLightSpace; ++i) {
@@ -627,6 +672,17 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                                        : glm::vec4(fogColor(), 1.0f);
             }
         });
+        if (rtShadows) {
+            RtShadowInputs inputs;
+            inputs.lights = selectRtShadowLights(rtCandidates, camera->position());
+            if (!inputs.lights.empty() && RtShadows::instance().beginFrame(this, dim)) {
+                // The un-jittered camera: the jitter is a sub-pixel offset for drawing only.
+                inputs.viewInv = camera->viewInv();
+                inputs.viewProjInv = glm::inverse(camera->projection() * camera->view());
+                collectRtShadowCasters(_opaqueMeshes, inputs);
+                _frameEffects.rtShadows = std::move(inputs);
+            }
+        }
         auto halfDim = dim / 2;
         auto screenProjection = glm::mat4(1.0f);
         screenProjection *= glm::scale(glm::vec3(halfDim.x, halfDim.y, 1.0f));

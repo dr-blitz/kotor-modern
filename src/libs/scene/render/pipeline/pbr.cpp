@@ -21,6 +21,7 @@
 #include "reone/graphics/dlaa.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
+#include "reone/graphics/rtshadows.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/taa.h"
 #include "reone/graphics/textureregistry.h"
@@ -511,6 +512,11 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             renderSSGI();
         }
 
+        _rtShadowsActive = _options.lighting == 1 && effects.rtShadows &&
+                           RtShadows::instance().frameActive(_targetSize) &&
+                           applyRtShadows(RtShadows::instance(), *effects.rtShadows);
+        _rtShadowLightIndices = _rtShadowsActive ? rtShadowLightIndices(effects.rtShadows->lights) : glm::vec4(-1.0f);
+
         // Blur highlights
         combineOpaqueGeometry(effects.clearColor);
         // A pipeline rebuild or a frame without bounce light leaves no history behind.
@@ -650,6 +656,9 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
         _context.resetDrawFramebuffer();
     });
     dlaa.endFrame();
+    if (effects.rtShadows) {
+        RtShadows::instance().endFrame();
+    }
 
     return *_targets.cbOutput;
 }
@@ -773,6 +782,24 @@ void PBRRenderPipeline::applyDLAA(Dlaa &dlaa) {
     _context.resetReadFramebuffer();
 }
 
+// Copies the opaque depth and eye normals into the images shared with the RT shadow pass and traces the selected
+// lights. False when nothing was traced; the combine then lights as without RT shadows.
+bool PBRRenderPipeline::applyRtShadows(RtShadows &rtShadows, const RtShadowInputs &inputs) {
+    // The shared framebuffer is bound behind the context's back; the combine binds its own next.
+    _context.resetDrawFramebuffer();
+    _context.resetReadFramebuffer();
+    rtShadows.bindInputs();
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrRtInputs));
+    _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
+    _context.bindTexture(*_targets.cbGBufEyeNormal, TextureUnits::gBufEyeNormal);
+    _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    bool traced = rtShadows.evaluate(inputs.viewInv, inputs.viewProjInv, _rtFrameIndex++,
+                                     inputs.lights, inputs.staticMeshes, inputs.dynamicMeshes);
+    _context.resetDrawFramebuffer();
+    _context.resetReadFramebuffer();
+    return traced;
+}
+
 void PBRRenderPipeline::applyTAA() {
     if (!_targets.cbTaaHistory || !_targets.fbTaaHistory) {
         return;
@@ -855,6 +882,8 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
         combine.setUniform("uSSGI", giActive() ? _options.ssgi : 0.0f);
         combine.setUniform("uContactShadows", _options.contactShadows ? 1.0f : 0.0f);
         combine.setUniform("uSubsurface", _options.subsurface);
+        combine.setUniform("uRTShadowsEnabled", _rtShadowsActive ? 1.0f : 0.0f);
+        combine.setUniform("uRTShadowLightIndices", _rtShadowLightIndices);
     }
     _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0, 1});
     _context.bindTexture(*_targets.cbGBufDiffuse);
@@ -875,6 +904,9 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
     }
     if (giActive()) {
         _context.bindTexture(*_targets.cbGIBlur, TextureUnits::gi);
+    }
+    if (_rtShadowsActive) {
+        _context.bindTexture2DGL(RtShadows::instance().shadowTextureGL(), TextureUnits::rtShadows);
     }
     _context.clearColorDepth();
     _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0});

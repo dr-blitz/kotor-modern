@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 
+#include "reone/graphics/uniforms.h"
 #include "reone/system/logutil.h"
 
 #ifdef _WIN32
@@ -110,6 +111,32 @@ std::vector<RtSelectedLight> selectRtShadowLights(const std::vector<RtLightCandi
     return selected;
 }
 
+std::vector<RtLightCandidate> rtLightCandidates(const GlobalUniformsLight *lights, int count) {
+    std::vector<RtLightCandidate> candidates;
+    candidates.reserve(std::max(0, count));
+    for (int i = 0; i < count; ++i) {
+        const auto &light = lights[i];
+        RtLightCandidate candidate;
+        candidate.lightIndex = i;
+        candidate.position = glm::vec3(light.position);
+        candidate.radius = light.radius;
+        candidate.multiplier = light.multiplier;
+        candidate.ambientOnly = light.ambientOnly != 0;
+        candidate.directional = light.position.w == 0.0f;
+        candidate.dynamicType = light.dynamicType;
+        candidates.push_back(candidate);
+    }
+    return candidates;
+}
+
+glm::vec4 rtShadowLightIndices(const std::vector<RtSelectedLight> &lights) {
+    glm::vec4 indices(-1.0f);
+    for (std::size_t k = 0; k < lights.size() && k < static_cast<std::size_t>(kMaxRtShadowLights); ++k) {
+        indices[static_cast<int>(k)] = static_cast<float>(lights[k].lightIndex);
+    }
+    return indices;
+}
+
 RtShadows &RtShadows::instance() {
     // Never destroyed: the D3D12 device and RT resources are left to process exit,
     // matching Dlaa::instance().
@@ -159,6 +186,7 @@ bool RtShadows::beginFrame(const void *, const glm::ivec2 &) {
     return false;
 }
 void RtShadows::bindInputs() {}
+void RtShadows::invalidateScene() {}
 bool RtShadows::evaluate(const glm::mat4 &,
                          const glm::mat4 &,
                          uint32_t,
@@ -809,6 +837,13 @@ bool RtShadows::beginFrame(const void *scene, const glm::ivec2 &size) {
     d.hasScene = true;
     _frame = true;
     return true;
+}
+
+void RtShadows::invalidateScene() {
+    if (_impl) {
+        // No scene matches a null key, so beginFrame waits for the GPU and clears the static BLAS cache.
+        _impl->scene = nullptr;
+    }
 }
 
 void RtShadows::bindInputs() {
