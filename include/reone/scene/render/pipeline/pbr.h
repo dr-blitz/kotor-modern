@@ -92,6 +92,7 @@ public:
     }
 
     void init() override;
+    void invalidateHistory() override;
 
     graphics::Texture &render(const FrameEffects &effects) override;
 
@@ -117,6 +118,7 @@ private:
         std::shared_ptr<graphics::Texture> cbLuminance;
         std::shared_ptr<graphics::Texture> cbAutoExposure;
         std::shared_ptr<graphics::Texture> cbAutoExposureHistory;
+        std::shared_ptr<graphics::Texture> cbTaaHistory;
         std::shared_ptr<graphics::Texture> cbPing;
         std::shared_ptr<graphics::Texture> cbPingHalf;
         std::shared_ptr<graphics::Texture> cbPong;
@@ -144,6 +146,7 @@ private:
         std::shared_ptr<graphics::Framebuffer> fbLuminance;
         std::shared_ptr<graphics::Framebuffer> fbAutoExposure;
         std::shared_ptr<graphics::Framebuffer> fbAutoExposureHistory;
+        std::shared_ptr<graphics::Framebuffer> fbTaaHistory;
         std::shared_ptr<graphics::Framebuffer> fbPing;
         std::shared_ptr<graphics::Framebuffer> fbPingHalf;
         std::shared_ptr<graphics::Framebuffer> fbPong;
@@ -162,6 +165,14 @@ private:
     bool _giHistoryValid {false};
     /** Seeded after the first auto-exposure pass so frame 0 snaps without lag. */
     bool _exposureHistoryValid {false};
+    /** Previous resolved HDR frame and camera pose for TAA reprojection and cut detection. */
+    bool _taaHistoryValid {false};
+    bool _hasPrevCamera {false};
+    bool _hasCurrCamera {false};
+    glm::vec3 _prevCameraPos {0.0f};
+    glm::vec3 _prevCameraForward {0.0f, 0.0f, -1.0f};
+    glm::vec3 _currCameraPos {0.0f};
+    glm::vec3 _currCameraForward {0.0f, 0.0f, -1.0f};
 
     void initRenderTargets();
     void initSSAOSamples();
@@ -172,6 +183,7 @@ private:
     void renderSSGI();
     bool giActive() const;
     void applyDLAA(graphics::Dlaa &dlaa);
+    void applyTAA();
     void drawVelocity(graphics::Framebuffer &dst, float debugGain);
     void applyBloom(graphics::Texture &scene, graphics::Framebuffer &destination, float threshold, float intensity);
     void applyAdaptiveSharpen(graphics::Texture &scene, graphics::Framebuffer &destination);

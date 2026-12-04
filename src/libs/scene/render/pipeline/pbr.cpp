@@ -22,6 +22,7 @@
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
 #include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/taa.h"
 #include "reone/graphics/textureregistry.h"
 #include "reone/graphics/textureutil.h"
 #include "reone/graphics/uniforms.h"
@@ -56,6 +57,15 @@ void PBRRenderPipeline::init() {
     }
 
     _inited = true;
+}
+
+void PBRRenderPipeline::invalidateHistory() {
+    _hasPrevViewProjection = false;
+    _giHistoryValid = false;
+    _exposureHistoryValid = false;
+    _taaHistoryValid = false;
+    _hasPrevCamera = false;
+    _hasCurrCamera = false;
 }
 
 void PBRRenderPipeline::initRenderTargets() {
@@ -355,6 +365,17 @@ void PBRRenderPipeline::initRenderTargets() {
         _targets.fbAutoExposureHistory = std::make_shared<Framebuffer>();
         _targets.fbAutoExposureHistory->attachColorDepth(_targets.cbAutoExposureHistory, nullptr);
         _targets.fbAutoExposureHistory->init();
+
+        _targets.cbTaaHistory = std::make_shared<Texture>(
+            "taa_history_color",
+            TextureType::TwoDim,
+            getTextureProperties(TextureUsage::ColorBuffer));
+        _targets.cbTaaHistory->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
+        _targets.cbTaaHistory->init();
+
+        _targets.fbTaaHistory = std::make_shared<Framebuffer>();
+        _targets.fbTaaHistory->attachColorDepth(_targets.cbTaaHistory, nullptr);
+        _targets.fbTaaHistory->init();
     }
 
     // Output framebuffer
@@ -533,11 +554,19 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
         }
         endTransparentGeometryPass();
         blendTransparentGeometry();
-        // DLAA works on the linear HDR frame, before tone mapping (the DLSS guide's placement); the
-        // world scene's jitter and camera were set when the frame began. FXAA gives way to it.
+        // DLAA or TAA works on the linear HDR frame, before tone mapping; the world scene's
+        // jitter and camera were set when the frame began. FXAA gives way to either.
         const bool dlaaOn = _options.lighting == 1 && dlaa.frameActive(_targetSize);
+        const bool taaOn = _options.lighting == 1 && _options.taa && effects.taa && !dlaaOn;
         if (dlaaOn) {
             applyDLAA(dlaa);
+            _taaHistoryValid = false;
+            _hasPrevCamera = false;
+        } else if (taaOn) {
+            applyTAA();
+        } else {
+            _taaHistoryValid = false;
+            _hasPrevCamera = false;
         }
         if (_options.lighting == 1) {
             if (_options.autoExposure) {
@@ -584,7 +613,7 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             applyBloom(*workingColor, *_targets.fbPing, _options.bloomThreshold, _options.bloomIntensity);
             workingColor = _targets.cbPing.get();
         }
-        if (_options.fxaa && !dlaaOn) {
+        if (_options.fxaa && !taaOn && !dlaaOn) {
             auto target = route.nextTarget();
             applyFXAA(*workingColor, framebufferForTarget(target), _targetSize);
             route.completeEffectPass();
@@ -655,6 +684,9 @@ void PBRRenderPipeline::beginOpaqueGeometryPass() {
             _hasPrevViewProjection = true;
         }
         globals.prevViewProjection = _prevViewProjection;
+        _currCameraPos = glm::vec3(globals.cameraPosition);
+        _currCameraForward = -glm::vec3(globals.view[0][2], globals.view[1][2], globals.view[2][2]);
+        _hasCurrCamera = true;
     });
     _context.bindDrawFramebuffer(*_targets.fbOpaqueGeometry, {0, 1, 2, 3, 4});
     _context.clearColorDepth();
@@ -738,6 +770,34 @@ void PBRRenderPipeline::applyDLAA(Dlaa &dlaa) {
     }
     _context.resetDrawFramebuffer();
     _context.resetReadFramebuffer();
+}
+
+void PBRRenderPipeline::applyTAA() {
+    if (!_targets.cbTaaHistory || !_targets.fbTaaHistory) {
+        return;
+    }
+    const bool historyValid = _taaHistoryValid && _hasPrevCamera && _hasCurrCamera &&
+                              !isCameraCut(_prevCameraPos, _currCameraPos, _prevCameraForward, _currCameraForward);
+    _context.withDepthTestMode(DepthTestMode::None, [this, historyValid]() {
+        auto &taa = _shaderRegistry.get(ShaderProgramId::pbrTaa);
+        _context.useProgram(taa);
+        taa.setUniform("uHistoryValid", historyValid ? 1.0f : 0.0f);
+        _context.bindDrawFramebuffer(*_targets.fbPing, {0});
+        _context.bindTexture(*_targets.cbPong);
+        _context.bindTexture(*_targets.cbVelocity, TextureUnits::velocity);
+        _context.bindTexture(*_targets.cbTaaHistory, TextureUnits::taaHistory);
+        _context.clearColor();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
+    const glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
+    _context.blitFramebuffer(*_targets.fbPing, *_targets.fbPong, screenRect, screenRect);
+    _context.blitFramebuffer(*_targets.fbPing, *_targets.fbTaaHistory, screenRect, screenRect);
+    _taaHistoryValid = true;
+    if (_hasCurrCamera) {
+        _prevCameraPos = _currCameraPos;
+        _prevCameraForward = _currCameraForward;
+        _hasPrevCamera = true;
+    }
 }
 
 void PBRRenderPipeline::drawVelocity(Framebuffer &dst, float debugGain) {

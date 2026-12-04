@@ -44,6 +44,7 @@ struct ShaderProgramId {
     static constexpr char pbrLogLuminance[] = "pbr_log_luminance";
     static constexpr char pbrAutoExposure[] = "pbr_auto_exposure";
     static constexpr char pbrTonemap[] = "pbr_tonemap";
+    static constexpr char pbrTaa[] = "pbr_taa";
     static constexpr char pbrWalkmesh[] = "pbr_walkmesh";
     static constexpr char dirLightShadows[] = "dir_light_shadows";
     static constexpr char mvpColor[] = "mvp_color";

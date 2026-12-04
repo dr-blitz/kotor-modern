@@ -130,6 +130,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/dxtutil.cpp
     ${TESTS_SOURCE_DIR}/graphics/framelimiter.cpp
     ${TESTS_SOURCE_DIR}/graphics/options.cpp
+    ${TESTS_SOURCE_DIR}/graphics/taa.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/mdlmdxreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/tgareader.cpp
@@ -269,6 +270,7 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/graphics/options.cpp
         ${TESTS_SOURCE_DIR}/graphics/velocity.cpp
         ${TESTS_SOURCE_DIR}/graphics/jitter.cpp
+        ${TESTS_SOURCE_DIR}/graphics/taa.cpp
         ${TESTS_SOURCE_DIR}/graphics/tonemap.cpp
         ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
         ${TESTS_SOURCE_DIR}/graphics/ssgi.cpp

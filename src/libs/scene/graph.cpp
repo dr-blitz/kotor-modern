@@ -100,6 +100,10 @@ void SceneGraph::clear() {
     _shadowLight = nullptr;
     _shadowActive = false;
     _shadowStrength = 0.0f;
+    _taaFrameIndex = 0;
+    if (_renderPipeline) {
+        _renderPipeline->invalidateHistory();
+    }
 }
 
 void SceneGraph::addRoot(std::shared_ptr<ModelSceneNode> node) {
@@ -545,19 +549,28 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     }
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
+    _frameEffects.taa = false;
 
     auto cameraNode = this->camera();
     if (cameraNode) {
         auto camera = cameraNode->get().camera();
-        // DLAA jitters the projection by a sub-pixel amount; the motion vectors keep the plain camera.
+        // DLAA or TAA jitters the projection by a sub-pixel amount; the motion vectors keep the plain camera.
         // The world scene is the only one that runs it ("main", game::kSceneMain), on the HDR frame.
         glm::mat4 projection = camera->projection();
         glm::mat4 projectionInv = camera->projectionInv();
         glm::vec2 jitter(0.0f);
-        if (_graphicsOpt.dlaa && _graphicsOpt.pbr && _graphicsOpt.lighting == 1 && _name == "main" &&
-            Dlaa::instance().beginFrame(this, dim, camera->view(), projection, camera->zNear(), camera->zFar(), jitter)) {
-            projection = jitterProjection(projection, jitterNdc(jitter, dim));
-            projectionInv = glm::inverse(projection);
+        if (_graphicsOpt.pbr && _graphicsOpt.lighting == 1 && _name == "main" && dim.x > 0 && dim.y > 0) {
+            if (_graphicsOpt.dlaa &&
+                Dlaa::instance().beginFrame(this, dim, camera->view(), projection, camera->zNear(), camera->zFar(), jitter)) {
+                projection = jitterProjection(projection, jitterNdc(jitter, dim));
+                projectionInv = glm::inverse(projection);
+            } else if (_graphicsOpt.taa) {
+                jitter = jitterPixels(_taaFrameIndex);
+                _taaFrameIndex = (_taaFrameIndex + 1) % kJitterPhases;
+                projection = jitterProjection(projection, jitterNdc(jitter, dim));
+                projectionInv = glm::inverse(projection);
+                _frameEffects.taa = true;
+            }
         }
         _graphicsSvc.uniforms.setGlobals([this, &camera, &projection, &projectionInv](auto &globals) {
             globals.projection = projection;

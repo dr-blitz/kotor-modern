@@ -525,6 +525,7 @@ private:
     bool _renderPipelineSsao {false};
     bool _renderPipelineSsr {false};
     int _renderPipelineLighting {0};
+    uint32_t _taaFrameIndex {0};
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
     float _textureTime {0.0f};

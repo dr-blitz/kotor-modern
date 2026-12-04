@@ -119,4 +119,75 @@ TEST(GraphicsOptions, clampBloomIntensity_clamps_finite_values_and_defaults_non_
 TEST(GraphicsOptions, autoExposure_defaults_to_enabled) {
     const GraphicsOptions defaults;
     EXPECT_TRUE(defaults.autoExposure);
+    EXPECT_TRUE(defaults.taa);
+    EXPECT_FLOAT_EQ(1.0f, defaults.renderScale);
+}
+
+TEST(GraphicsOptions, clampRenderScale_clamps_finite_values_and_defaults_non_finite_values) {
+    EXPECT_FLOAT_EQ(1.0f, clampRenderScale(1.0f));
+    EXPECT_FLOAT_EQ(1.5f, clampRenderScale(1.5f));
+    EXPECT_FLOAT_EQ(2.0f, clampRenderScale(2.0f));
+    EXPECT_FLOAT_EQ(1.0f, clampRenderScale(0.5f));
+    EXPECT_FLOAT_EQ(2.0f, clampRenderScale(3.0f));
+    EXPECT_FLOAT_EQ(1.0f, clampRenderScale(std::numeric_limits<float>::quiet_NaN()));
+    EXPECT_FLOAT_EQ(1.0f, clampRenderScale(std::numeric_limits<float>::infinity()));
+}
+
+TEST(GraphicsOptions, parseQualityPreset_accepts_known_presets) {
+    EXPECT_EQ(QualityPreset::Low, parseQualityPreset("low"));
+    EXPECT_EQ(QualityPreset::Medium, parseQualityPreset("medium"));
+    EXPECT_EQ(QualityPreset::High, parseQualityPreset("high"));
+    EXPECT_FALSE(parseQualityPreset("").has_value());
+    EXPECT_FALSE(parseQualityPreset("ultra").has_value());
+}
+
+TEST(GraphicsOptions, applyQualityPreset_configures_low_medium_high_tiers) {
+    GraphicsOptions low;
+    applyQualityPreset(low, QualityPreset::Low);
+    EXPECT_FALSE(low.pbr);
+    EXPECT_EQ(0, low.lighting);
+    EXPECT_FALSE(low.ssao);
+    EXPECT_FALSE(low.taa);
+    EXPECT_FALSE(low.autoExposure);
+    EXPECT_FLOAT_EQ(1.0f, low.renderScale);
+    EXPECT_FALSE(low.bloom);
+
+    GraphicsOptions medium;
+    applyQualityPreset(medium, QualityPreset::Medium);
+    EXPECT_TRUE(medium.pbr);
+    EXPECT_EQ(1, medium.lighting);
+    EXPECT_TRUE(medium.taa);
+    EXPECT_FALSE(medium.fxaa);
+    EXPECT_TRUE(medium.autoExposure);
+    EXPECT_FLOAT_EQ(1.0f, medium.renderScale);
+    EXPECT_TRUE(medium.ssao);
+    EXPECT_TRUE(medium.bloom);
+    EXPECT_EQ(2048, medium.shadowResolution);
+    EXPECT_FLOAT_EQ(0.0f, medium.ssgi);
+    EXPECT_FALSE(medium.contactShadows);
+
+    GraphicsOptions high;
+    applyQualityPreset(high, QualityPreset::High);
+    EXPECT_TRUE(high.pbr);
+    EXPECT_EQ(1, high.lighting);
+    EXPECT_TRUE(high.taa);
+    EXPECT_FALSE(high.fxaa);
+    EXPECT_TRUE(high.autoExposure);
+    EXPECT_FLOAT_EQ(1.5f, high.renderScale);
+    EXPECT_TRUE(high.ssao);
+    EXPECT_TRUE(high.bloom);
+    EXPECT_TRUE(high.sharpen);
+    EXPECT_EQ(4096, high.shadowResolution);
+    EXPECT_FLOAT_EQ(1.5f, high.shadowSoftness);
+    EXPECT_FLOAT_EQ(1.5f, high.ssgi);
+    EXPECT_TRUE(high.contactShadows);
+    EXPECT_FLOAT_EQ(1.3f, high.materialDetail);
+    EXPECT_FLOAT_EQ(1.0f, high.parallax);
+    EXPECT_FLOAT_EQ(0.8f, high.subsurface);
+    EXPECT_FLOAT_EQ(1.25f, high.saberLight);
+
+    GraphicsOptions custom = high;
+    applyQualityPreset(custom, QualityPreset::Custom);
+    EXPECT_FLOAT_EQ(1.5f, custom.renderScale);
+    EXPECT_EQ(4096, custom.shadowResolution);
 }

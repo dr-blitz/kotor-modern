@@ -177,3 +177,53 @@ TEST(OptionsParser, reads_auto_exposure_from_command_line_and_configuration) {
     const auto disabledHyphenConfig = parseOptions({"engine"});
     EXPECT_FALSE(disabledHyphenConfig->graphics.autoExposure);
 }
+
+TEST(OptionsParser, reads_taa_and_render_scale_from_command_line_and_configuration) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    const auto defaults = parseOptions({"engine"});
+    EXPECT_TRUE(defaults->graphics.taa);
+    EXPECT_FLOAT_EQ(1.0f, defaults->graphics.renderScale);
+
+    const auto cli = parseOptions({"engine", "--taa", "0", "--render-scale", "1.75"});
+    EXPECT_FALSE(cli->graphics.taa);
+    EXPECT_FLOAT_EQ(1.75f, cli->graphics.renderScale);
+
+    const auto clamped = parseOptions({"engine", "--render-scale", "4.0"});
+    EXPECT_FLOAT_EQ(2.0f, clamped->graphics.renderScale);
+
+    workingDirectory.writeConfig("taa=0\nrender_scale=1.5\n");
+    const auto fromConfig = parseOptions({"engine"});
+    EXPECT_FALSE(fromConfig->graphics.taa);
+    EXPECT_FLOAT_EQ(1.5f, fromConfig->graphics.renderScale);
+}
+
+TEST(OptionsParser, applies_quality_preset_and_allows_explicit_overrides) {
+    TemporaryWorkingDirectory workingDirectory;
+    workingDirectory.writeConfig("pbr=0\nssao=0\n");
+
+    const auto highPreset = parseOptions({"engine", "--quality", "high"});
+    EXPECT_TRUE(highPreset->graphics.pbr);
+    EXPECT_EQ(1, highPreset->graphics.lighting);
+    EXPECT_TRUE(highPreset->graphics.taa);
+    EXPECT_FALSE(highPreset->graphics.fxaa);
+    EXPECT_FLOAT_EQ(1.5f, highPreset->graphics.renderScale);
+    EXPECT_EQ(4096, highPreset->graphics.shadowResolution);
+    EXPECT_FLOAT_EQ(1.5f, highPreset->graphics.ssgi);
+
+    const auto overridden = parseOptions({
+        "engine",
+        "--quality", "high",
+        "--ssgi", "0",
+        "--render-scale", "1.25",
+        "--taa", "0",
+    });
+    EXPECT_TRUE(overridden->graphics.pbr);
+    EXPECT_EQ(1, overridden->graphics.lighting);
+    EXPECT_FALSE(overridden->graphics.taa);
+    EXPECT_FLOAT_EQ(1.25f, overridden->graphics.renderScale);
+    EXPECT_FLOAT_EQ(0.0f, overridden->graphics.ssgi);
+    EXPECT_EQ(4096, overridden->graphics.shadowResolution);
+
+    EXPECT_THROW(parseOptions({"engine", "--quality", "invalid"}), std::invalid_argument);
+}

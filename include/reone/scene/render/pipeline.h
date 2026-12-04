@@ -90,6 +90,8 @@ struct FrameEffects {
     glm::vec3 clearColor {0.0f};
     /** Elapsed time in seconds for frame-rate-independent effects (auto-exposure adaptation). */
     float deltaTime {0.0f};
+    /** Armed for the frame when SceneGraph applies TAA sub-pixel jitter. */
+    bool taa {false};
 };
 
 class IRenderPipeline {
@@ -99,6 +101,7 @@ public:
     virtual void init() = 0;
 
     virtual void reset() = 0;
+    virtual void invalidateHistory() {}
     virtual void inRenderPass(RenderPassName name, std::function<void(IRenderPass &)> block) = 0;
 
     /** Renders the frame and lays \p effects over it. */

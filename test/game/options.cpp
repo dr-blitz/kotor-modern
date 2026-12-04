@@ -66,9 +66,11 @@ TEST(OptionsConfiguration, every_options_page_round_trips_without_losing_another
     graphics.grass = false;
     graphics.particles = false;
     graphics.fxaa = false;
+    graphics.taa = false;
     graphics.bloom = true;
     graphics.bloomThreshold = 1.2f;
     graphics.bloomIntensity = 0.4f;
+    graphics.renderScale = 1.5f;
     graphics.autoExposure = false;
     graphics.vsync = false;
     saveGraphicsOptions(configuration.path, graphics);
@@ -106,8 +108,8 @@ TEST(OptionsConfiguration, every_options_page_round_trips_without_losing_another
     EXPECT_NE(std::string::npos, content.find("value=42"));
     for (const auto &line : {
              "musicvol=11", "voicevol=22", "soundvol=33", "movievol=44", "forcesoftware=1",
-             "shadows=0", "softshadows=0", "grass=0", "particles=0", "fxaa=0", "vsync=0",
-             "bloom=1", "bloom_threshold=1.2", "bloom_intensity=0.4", "auto_exposure=0",
+             "shadows=0", "softshadows=0", "grass=0", "particles=0", "fxaa=0", "taa=0", "vsync=0",
+             "bloom=1", "bloom_threshold=1.2", "bloom_intensity=0.4", "render_scale=1.5", "auto_exposure=0",
              "width=1920", "height=1080", "refresh=75", "texquality=2", "anisofilter=4", "guiscale=0.75"}) {
         EXPECT_NE(std::string::npos, content.find(line)) << line;
     }
