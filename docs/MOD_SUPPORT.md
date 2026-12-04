@@ -17,7 +17,21 @@ Set-Location .\build-x64\bin
 .\engine.exe --game "D:\Games\swkotor-patched"
 ```
 
-**Verification status:** Unit tests and the headless mod smoke suite (`modern/test-mods-smoke.ps1`) are verified against an unmodified retail KOTOR 1 install; full end-to-end playthrough sign-off of large Tier A overhaul packs (K1CP, TSLRCM, M4-78) is tracked separately in [K1_CHECKPOINTS.md](K1_CHECKPOINTS.md) and [KOTOR2.md](KOTOR2.md).
+**Verification status:**
+
+- **Retail KOTOR 1 + Tier B loose mods:** Unit tests and `modern/test-mods-smoke.ps1` are verified against an unmodified retail KOTOR 1 install.
+- **Retail KOTOR 2 + TSLRCM & M4-78EP (`1402798020`):** Verified live via `modern/test-tier-a.ps1` using an isolated temporary overlay built from read-only retail and Workshop folders (`dialog.tlk`, `override/`, `modules/`, `lips/`), with `whichres appearance.2da` confirming patched override resolution, zero `FATAL` errors, and zero `RoutineNotImplementedException` throws:
+  - *Capture-verified (non-black headless 1280×720 renders):* `201tel` (Telos Citadel Station), `301nar` (Nar Shaddaa Landing Pad), `003ebo` (Ebon Hawk), and M4-78EP `801dro`, `802dro`, `803dro`.
+  - *Load-verified intro cutscene modules:* `101per` and `001ebo` load cleanly (`Module '<name>' loaded successfully`) with zero script routine errors; on bare console `warp` from the main menu (no created PC), their `OnEnter` scripts hold `GlobalFade` (`SetFadeUntilScript()` / dialog fade holds), so `test-tier-a.ps1` exercises them after capturing the playable areas.
+- **Stacked Tier A + Tier B HD texture packs:** Verified live in `test-tier-a.ps1` Scenario 2 by mounting Steam Workshop `575834077` (Nar Shaddaa HD), `583882397` (Ebon Hawk HD), and `511658857` (HD Lightsabers) via `--modsdir` / `--modsfile` on top of TSLRCM + M4-78EP (`whichres` confirmed each mod serves its target textures; `301nar` and `003ebo` rendered non-black; `001ebo` loaded cleanly). Community `.txi` files containing blank lines or bare keys without values (such as `blending`, `envmaptexture`, `bumpyshinytexture` in `583882397` and `575834077`) now log a `TXI: missing value for '<key>'` warning instead of reading out of bounds (`TxiReader`).
+- **Known non-fatal upstream warnings:** Non-fatal upstream MDL loader errors were observed on `s_male02` (`Unsupported controller: type=8 numColumnsBase=9`, loaded in `001ebo` / `003ebo`) and `l_drdprot` (`Unsupported MDL node flags: 25360`, loaded in `802dro`); neither prevented module loading or rendering.
+- **KOTOR 1 Community Patch (K1CP):** Not installed locally in this environment and therefore not yet live-verified; full playthrough checkpoint tracking lives in [K1_CHECKPOINTS.md](K1_CHECKPOINTS.md) and [KOTOR2.md](KOTOR2.md).
+
+Reproduce locally without modifying your Steam library:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File modern\test-tier-a.ps1
+```
 
 ## Tier B — Loose-File Mod Manager (`--modsdir` + `mods.json`)
 

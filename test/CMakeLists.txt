@@ -281,6 +281,7 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/graphics/shadow.cpp
         ${TESTS_SOURCE_DIR}/graphics/materialguess.cpp
         ${TESTS_SOURCE_DIR}/graphics/materialoverrides.cpp
+        ${TESTS_SOURCE_DIR}/graphics/format/txireader.cpp
         ${TESTS_SOURCE_DIR}/scene/lightrank.cpp
         ${TESTS_SOURCE_DIR}/scene/dynamiclight.cpp
         ${TESTS_SOURCE_DIR}/scene/particleutil.cpp

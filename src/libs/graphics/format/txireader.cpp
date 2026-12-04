@@ -31,8 +31,11 @@ void TxiReader::load(IInputStream &in) {
         if (!line) {
             break;
         }
-        std::vector<std::string> tokens;
         auto trimmed = boost::trim_copy(*line);
+        if (trimmed.empty()) {
+            continue;
+        }
+        std::vector<std::string> tokens;
         boost::split(tokens, trimmed, boost::is_space(), boost::token_compress_on);
         processLine(tokens);
     }
@@ -52,76 +55,99 @@ static Texture::ProcedureType parseProcedureType(const std::string &str) {
     return result;
 }
 
-void TxiReader::processLine(const std::vector<std::string> &tokens) {
-    std::string key;
-    glm::vec3 vec;
+static bool beginCoordBlock(int count, int &targetCount, std::vector<glm::vec3> &coords) {
+    constexpr int kMaxCoordCount = 65536;
+    if (count <= 0) {
+        return false;
+    }
+    if (count > kMaxCoordCount) {
+        warn("TXI: excessive coord count: " + std::to_string(count));
+        return false;
+    }
+    coords.reserve(static_cast<size_t>(count));
+    targetCount = count;
+    return true;
+}
 
+static bool parseCoordLine(const std::vector<std::string> &tokens,
+                           std::vector<glm::vec3> &coords,
+                           int expectedCount) {
+    if (tokens.size() < 3) {
+        warn("TXI: malformed coordinate line");
+        return false;
+    }
+    try {
+        coords.emplace_back(
+            std::stod(tokens[0]),
+            std::stod(tokens[1]),
+            std::stod(tokens[2]));
+    } catch (const std::exception &e) {
+        warn(std::string("TXI: invalid coordinate value: ") + e.what());
+        return false;
+    }
+    return coords.size() < static_cast<size_t>(expectedCount);
+}
+
+void TxiReader::processLine(const std::vector<std::string> &tokens) {
     switch (_state) {
-    case State::None:
-        key = boost::to_lower_copy(tokens[0]);
-        if (key == "blending") {
-            _features.blending = parseBlending(tokens[1]);
-        } else if (key == "wateralpha") {
-            _features.waterAlpha = stof(tokens[1]);
-        } else if (key == "cube") {
-            _features.cube = stoi(tokens[1]) != 0;
-        } else if (key == "envmaptexture") {
-            _features.envmapTexture = tokens[1];
-        } else if (key == "bumpyshinytexture") {
-            _features.bumpyShinyTexture = tokens[1];
-        } else if (key == "bumpmaptexture") {
-            _features.bumpmapTexture = tokens[1];
-        } else if (key == "bumpmapscaling") {
-            _features.bumpMapScaling = stof(tokens[1]);
-        } else if (key == "numchars") {
-            _features.numChars = stoi(tokens[1]);
-        } else if (key == "fontheight") {
-            _features.fontHeight = stof(tokens[1]);
-        } else if (key == "spacingr") {
-            _features.spacingR = stof(tokens[1]);
-        } else if (key == "spacingb") {
-            _features.spacingB = stof(tokens[1]);
-        } else if (key == "upperleftcoords") {
-            _upperLeftCoordCount = stoi(tokens[1]);
-            _features.upperLeftCoords.reserve(_upperLeftCoordCount);
-            _state = State::UpperLeftCoords;
-        } else if (key == "lowerrightcoords") {
-            _lowerRightCoordCount = stoi(tokens[1]);
-            _features.lowerRightCoords.reserve(_lowerRightCoordCount);
-            _state = State::LowerRightCoords;
-        } else if (key == "proceduretype") {
-            _features.procedureType = parseProcedureType(tokens[1]);
-        } else if (key == "numx") {
-            _features.numX = stoi(tokens[1]);
-        } else if (key == "numy") {
-            _features.numY = stoi(tokens[1]);
-        } else if (key == "fps") {
-            _features.fps = stoi(tokens[1]);
-        } else if (key == "decal") {
-            _features.decal = stoi(tokens[1]) != 0;
+    case State::None: {
+        if (tokens.empty()) {
+            return;
+        }
+        auto key = boost::to_lower_copy(tokens[0]);
+        using KeyHandler = void (*)(TxiReader &, const std::string &);
+        static const std::unordered_map<std::string, KeyHandler> kHandlers {
+            {"blending", [](TxiReader &self, const std::string &val) { self._features.blending = self.parseBlending(val); }},
+            {"wateralpha", [](TxiReader &self, const std::string &val) { self._features.waterAlpha = std::stof(val); }},
+            {"cube", [](TxiReader &self, const std::string &val) { self._features.cube = std::stoi(val) != 0; }},
+            {"envmaptexture", [](TxiReader &self, const std::string &val) { self._features.envmapTexture = val; }},
+            {"bumpyshinytexture", [](TxiReader &self, const std::string &val) { self._features.bumpyShinyTexture = val; }},
+            {"bumpmaptexture", [](TxiReader &self, const std::string &val) { self._features.bumpmapTexture = val; }},
+            {"bumpmapscaling", [](TxiReader &self, const std::string &val) { self._features.bumpMapScaling = std::stof(val); }},
+            {"numchars", [](TxiReader &self, const std::string &val) { self._features.numChars = std::stoi(val); }},
+            {"fontheight", [](TxiReader &self, const std::string &val) { self._features.fontHeight = std::stof(val); }},
+            {"spacingr", [](TxiReader &self, const std::string &val) { self._features.spacingR = std::stof(val); }},
+            {"spacingb", [](TxiReader &self, const std::string &val) { self._features.spacingB = std::stof(val); }},
+            {"upperleftcoords", [](TxiReader &self, const std::string &val) {
+                if (beginCoordBlock(std::stoi(val), self._upperLeftCoordCount, self._features.upperLeftCoords)) {
+                    self._state = State::UpperLeftCoords;
+                }
+            }},
+            {"lowerrightcoords", [](TxiReader &self, const std::string &val) {
+                if (beginCoordBlock(std::stoi(val), self._lowerRightCoordCount, self._features.lowerRightCoords)) {
+                    self._state = State::LowerRightCoords;
+                }
+            }},
+            {"proceduretype", [](TxiReader &self, const std::string &val) { self._features.procedureType = parseProcedureType(val); }},
+            {"numx", [](TxiReader &self, const std::string &val) { self._features.numX = std::stoi(val); }},
+            {"numy", [](TxiReader &self, const std::string &val) { self._features.numY = std::stoi(val); }},
+            {"fps", [](TxiReader &self, const std::string &val) { self._features.fps = std::stoi(val); }},
+            {"decal", [](TxiReader &self, const std::string &val) { self._features.decal = std::stoi(val) != 0; }},
+        };
+        auto it = kHandlers.find(key);
+        if (it == kHandlers.end()) {
+            return;
+        }
+        if (tokens.size() < 2) {
+            warn("TXI: missing value for '" + key + "'");
+            return;
+        }
+        try {
+            it->second(*this, tokens[1]);
+        } catch (const std::exception &e) {
+            warn("TXI: invalid value '" + tokens[1] + "' for '" + key + "': " + e.what());
         }
         break;
+    }
 
     case State::UpperLeftCoords:
-        vec = glm::vec3(
-            stod(tokens[0]),
-            stod(tokens[1]),
-            stod(tokens[2]));
-
-        _features.upperLeftCoords.push_back(vec);
-        if (_features.upperLeftCoords.size() == _upperLeftCoordCount) {
+        if (!parseCoordLine(tokens, _features.upperLeftCoords, _upperLeftCoordCount)) {
             _state = State::None;
         }
         break;
 
     case State::LowerRightCoords:
-        vec = glm::vec3(
-            stod(tokens[0]),
-            stod(tokens[1]),
-            stod(tokens[2]));
-
-        _features.lowerRightCoords.push_back(vec);
-        if (_features.lowerRightCoords.size() == _lowerRightCoordCount) {
+        if (!parseCoordLine(tokens, _features.lowerRightCoords, _lowerRightCoordCount)) {
             _state = State::None;
         }
         break;
