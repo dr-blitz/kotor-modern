@@ -25,6 +25,7 @@
 #include <optional>
 #include <queue>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -3091,6 +3092,9 @@ private:
     void consoleWhereAmI(const ConsoleArgs &tokens);
     void consoleExplain(const ConsoleArgs &tokens);
     void consoleMods(const ConsoleArgs &tokens);
+    void explainResource(std::string_view name,
+                         const std::function<void(const std::string &)> &print,
+                         std::string_view usagePrefix) const;
     void consoleUi(const ConsoleArgs &tokens);
     void consoleInputState(const ConsoleArgs &tokens);
     void consoleWarp(const ConsoleArgs &tokens);

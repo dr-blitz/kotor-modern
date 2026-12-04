@@ -23,7 +23,11 @@
 #include <string>
 
 #include "reone/resource/container/folder.h"
+#include "reone/resource/format/erfwriter.h"
+#include "reone/resource/replacementresources.h"
+#include "reone/resource/replacements.h"
 #include "reone/resource/resources.h"
+#include "reone/system/stream/memoryoutput.h"
 
 using namespace reone;
 using namespace reone::resource;
@@ -180,4 +184,113 @@ TEST(FolderContainer, VanishedFileReturnsNulloptAndFindExcludingOwnersFallsBack)
     // If every non-excluded source file vanishes, lookup returns std::nullopt cleanly.
     fs::remove(baseDir / "shared.txt");
     EXPECT_FALSE(resources.findExcludingOwners(id, {ResourceOwner::ActiveModule}).has_value());
+}
+
+TEST(FolderContainer, LocateAndExplainPopulateEntryPathAcrossStackedFolders) {
+    TempDir dir;
+    const fs::path baseDir = dir.path() / "base";
+    const fs::path modDir = dir.path() / "mod";
+    writeFile(baseDir / "sub" / "hero.tga", "base-hero");
+    writeFile(modDir / "nested" / "hero.tga", "mod-hero");
+
+    ErfWriter erfWriter;
+    const std::string erfPayload = "erf-hero";
+    erfWriter.add(ErfWriter::Resource {"hero", ResType::Tga, ByteBuffer(erfPayload.begin(), erfPayload.end())});
+    ByteBuffer erfBytes;
+    MemoryOutputStream erfStream(erfBytes);
+    erfWriter.save(ErfWriter::FileType::ERF, erfStream);
+
+    auto backend = std::make_unique<Resources>();
+    backend->addMemERF(erfBytes, ResourceOwner::Global, ResourceSourceBucket::KeyBif);
+    backend->addFolder(baseDir, ResourceOwner::Global, ResourceSourceBucket::LooseDirectory);
+    backend->addFolder(modDir, ResourceOwner::Mod, ResourceSourceBucket::LooseDirectory);
+
+    const ResourceId id("hero", ResType::Tga);
+
+    const auto located = backend->locate(id);
+    ASSERT_TRUE(located.has_value());
+    EXPECT_EQ(located->form, ResourceSourceForm::Folder);
+    EXPECT_EQ(located->path, modDir);
+    EXPECT_EQ(located->entryPath.generic_string(), "nested/hero.tga");
+
+    const auto found = backend->find(id);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(found->source, *located);
+
+    const auto explained = backend->explain(id);
+    ASSERT_EQ(explained.size(), 3u);
+    EXPECT_EQ(explained[0].path, modDir);
+    EXPECT_EQ(explained[0].entryPath.generic_string(), "nested/hero.tga");
+    EXPECT_EQ(explained[1].path, baseDir);
+    EXPECT_EQ(explained[1].entryPath.generic_string(), "sub/hero.tga");
+    EXPECT_EQ(explained[2].form, ResourceSourceForm::Erf);
+    EXPECT_TRUE(explained[2].entryPath.empty());
+
+    // ReplacementResources forwards entryPath for stacked folders and leaves it empty for replacements.
+    ResourceReplacements replacements;
+    ReplacementResources overlay(std::move(backend), replacements);
+
+    const auto forwardedLocate = overlay.locate(id);
+    ASSERT_TRUE(forwardedLocate.has_value());
+    EXPECT_EQ(forwardedLocate->entryPath.generic_string(), "nested/hero.tga");
+
+    const auto forwardedExplain = overlay.explain(id);
+    ASSERT_EQ(forwardedExplain.size(), 3u);
+    EXPECT_EQ(forwardedExplain[0].entryPath.generic_string(), "nested/hero.tga");
+    EXPECT_EQ(forwardedExplain[1].entryPath.generic_string(), "sub/hero.tga");
+    EXPECT_TRUE(forwardedExplain[2].entryPath.empty());
+
+    replacements.replaceResource(id, ByteBuffer {'r', 'e', 'p'});
+    const auto replacedLocate = overlay.locate(id);
+    ASSERT_TRUE(replacedLocate.has_value());
+    EXPECT_EQ(replacedLocate->form, ResourceSourceForm::Replacement);
+    EXPECT_TRUE(replacedLocate->entryPath.empty());
+
+    const auto replacedExplain = overlay.explain(id);
+    ASSERT_EQ(replacedExplain.size(), 4u);
+    EXPECT_EQ(replacedExplain[0].form, ResourceSourceForm::Replacement);
+    EXPECT_TRUE(replacedExplain[0].entryPath.empty());
+    EXPECT_EQ(replacedExplain[1].entryPath.generic_string(), "nested/hero.tga");
+    EXPECT_EQ(replacedExplain[2].entryPath.generic_string(), "sub/hero.tga");
+    EXPECT_TRUE(replacedExplain[3].entryPath.empty());
+}
+
+TEST(FolderContainer, DescribeFormatsEntryPathForFolderAndOmitsForNonFolderSources) {
+    ResourceSourceRef folderRef;
+    folderRef.form = ResourceSourceForm::Folder;
+    folderRef.path = fs::path("mods") / "coolmod";
+    folderRef.entryPath = fs::path("sub") / "hero.tga";
+    folderRef.bucket = ResourceSourceBucket::LooseDirectory;
+    folderRef.owner = ResourceOwner::Mod;
+
+    const std::string folderDesc = describe(folderRef);
+    EXPECT_EQ(folderDesc,
+              "folder " + folderRef.path.string() + " (loose directory, mod) -> sub/hero.tga");
+
+    ResourceSourceRef otherFolderRef = folderRef;
+    otherFolderRef.entryPath = fs::path("other") / "hero.tga";
+    EXPECT_NE(folderRef, otherFolderRef);
+    EXPECT_EQ(folderRef, ResourceSourceRef(folderRef));
+
+    ResourceSourceRef erfRef;
+    erfRef.form = ResourceSourceForm::Erf;
+    erfRef.path = fs::path("patch.erf");
+    erfRef.owner = ResourceOwner::Global;
+    const std::string erfDesc = describe(erfRef);
+    EXPECT_EQ(erfDesc, "ERF patch.erf (global)");
+    EXPECT_EQ(erfDesc.find(" -> "), std::string::npos);
+
+    ResourceSourceRef memoryRef;
+    memoryRef.form = ResourceSourceForm::Memory;
+    memoryRef.owner = ResourceOwner::Global;
+    const std::string memoryDesc = describe(memoryRef);
+    EXPECT_EQ(memoryDesc, "memory in memory (global)");
+    EXPECT_EQ(memoryDesc.find(" -> "), std::string::npos);
+
+    ResourceSourceRef replacementRef;
+    replacementRef.form = ResourceSourceForm::Replacement;
+    replacementRef.replacementRevision = 7;
+    const std::string replacementDesc = describe(replacementRef);
+    EXPECT_EQ(replacementDesc, "runtime replacement, revision 7");
+    EXPECT_EQ(replacementDesc.find(" -> "), std::string::npos);
 }
