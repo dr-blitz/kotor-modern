@@ -94,3 +94,59 @@ TEST(ParticleUtil, should_fall_back_to_camera_axes_for_camera_depth_motion) {
     EXPECT_EQ(glm::vec3(0.0f, 1.0f, 0.0f), basis.up);
     EXPECT_EQ(1.0f, basis.lengthScale);
 }
+
+TEST(ParticleUtil, soft_particle_fade_vanishes_at_intersection_and_ramps_to_one) {
+    static constexpr float kNear = 0.25f;
+    static constexpr float kFar = 2500.0f;
+    // Depth corresponding to linear eye-space Z = z.
+    auto depthForZ = [](float z) {
+        return (kNear * kFar / z - kFar) / (kNear - kFar);
+    };
+
+    const float pDepth = depthForZ(10.0f);
+    EXPECT_FLOAT_EQ(0.0f, particleutil::computeSoftParticleFade(pDepth, pDepth, kNear, kFar));
+    EXPECT_FLOAT_EQ(0.0f, particleutil::computeSoftParticleFade(pDepth, depthForZ(9.5f), kNear, kFar));
+
+    const float midFade = particleutil::computeSoftParticleFade(pDepth, depthForZ(10.25f), kNear, kFar);
+    EXPECT_GT(midFade, 0.0f);
+    EXPECT_LT(midFade, 1.0f);
+
+    EXPECT_FLOAT_EQ(1.0f, particleutil::computeSoftParticleFade(pDepth, depthForZ(10.6f), kNear, kFar));
+    EXPECT_FLOAT_EQ(1.0f, particleutil::computeSoftParticleFade(pDepth, 1.0f, kNear, kFar));
+    EXPECT_FLOAT_EQ(1.0f, particleutil::computeSoftParticleFade(pDepth, 0.99999f, kNear, kFar));
+}
+
+TEST(ParticleUtil, rain_particles_stay_bounded_and_vertical) {
+    particleutil::RainParticleConfig config;
+    config.count = 64;
+    config.radius = 10.0f;
+    config.halfHeight = 5.0f;
+    config.forwardOffset = 4.0f;
+
+    const glm::vec3 camPos(12.0f, -8.0f, 3.0f);
+    const glm::vec3 camFwd(0.0f, 1.0f, 0.0f);
+    const glm::vec3 camRight(1.0f, 0.0f, 0.0f);
+    const glm::vec3 center = camPos + camFwd * config.forwardOffset;
+
+    const auto dropsT0 = particleutil::buildRainParticles(camPos, camFwd, camRight, 0.0f, config);
+    const auto dropsT1 = particleutil::buildRainParticles(camPos, camFwd, camRight, 0.1f, config);
+    ASSERT_EQ(64u, dropsT0.size());
+    ASSERT_EQ(64u, dropsT1.size());
+
+    for (size_t i = 0; i < dropsT0.size(); ++i) {
+        const auto &d = dropsT0[i];
+        EXPECT_GE(d.position.x, center.x - config.radius);
+        EXPECT_LE(d.position.x, center.x + config.radius);
+        EXPECT_GE(d.position.y, center.y - config.radius);
+        EXPECT_LE(d.position.y, center.y + config.radius);
+        EXPECT_GE(d.position.z, center.z - config.halfHeight);
+        EXPECT_LE(d.position.z, center.z + config.halfHeight);
+        EXPECT_GT(d.up.z, 0.99f);
+        EXPECT_NEAR(0.0f, glm::dot(d.up, d.right), 1e-4f);
+        EXPECT_NEAR(1.0f, glm::length(d.right), 1e-4f);
+        EXPECT_NE(dropsT0[i].position, dropsT1[i].position);
+    }
+
+    config.count = 0;
+    EXPECT_TRUE(particleutil::buildRainParticles(camPos, camFwd, camRight, 0.0f, config).empty());
+}

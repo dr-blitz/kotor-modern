@@ -29,9 +29,12 @@
 #include "reone/game/object/door.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/room.h"
+#include "reone/game/script/routines.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/node/walkmesh.h"
+#include "reone/script/executioncontext.h"
+#include "reone/script/variable.h"
 #include "reone/system/exception/validation.h"
 
 using namespace reone;
@@ -48,6 +51,14 @@ bool reone::game::TestGameModule::isSafeLocationPoint(const Area &area, const gl
 
 glm::vec3 reone::game::TestGameModule::placedCreaturePosition(const Area &area, const glm::vec3 &position, const Creature &creature) {
     return area.placedCreaturePosition(position, creature);
+}
+
+void reone::game::TestGameModule::setAreaWeatherlessRooms(Area &area, std::set<std::string> rooms) {
+    area._weatherlessRooms = std::move(rooms);
+}
+
+void reone::game::TestGameModule::setAreaChanceRain(Area &area, int chance) {
+    area._chanceRain = chance;
 }
 
 namespace {
@@ -330,4 +341,69 @@ TEST(Area, a_placed_creature_keeps_a_walkable_spot_near_a_wall) {
     ASSERT_FALSE(TestGameModule::isSafeLocationPoint(*fixture.area, spot, *fixture.walker));
 
     EXPECT_EQ(spot, TestGameModule::placedCreaturePosition(*fixture.area, spot, *fixture.walker));
+}
+
+TEST(Area, enable_rain_routine_toggles_rain_and_respects_weatherless_rooms) {
+    TestEngine engine;
+    engine.init();
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    ON_CALL(engine.sceneModule().graphs(), get(_))
+        .WillByDefault(ReturnRef(sceneGraph));
+
+    StubConsole console;
+    Game game(resource::GameID::TSL, "", engine.options(), engine.services(), console);
+    Routines routines(resource::GameID::TSL, &game, &engine.services());
+    routines.init();
+
+    auto callEnableRain = [&routines](int flag) {
+        script::Routine &routine = routines.get(863);
+        EXPECT_EQ("EnableRain", routine.name());
+        script::ExecutionContext ctx;
+        ctx.routines = &routines;
+        return routine.invoke({script::Variable::ofInt(flag)}, ctx);
+    };
+
+    // Safe no-op when no module/area is active yet.
+    EXPECT_NO_THROW(callEnableRain(1));
+
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
+
+    EXPECT_FALSE(area->isRainActive());
+    {
+        testing::InSequence seq;
+        EXPECT_CALL(sceneGraph, setRainActive(true)).Times(1);
+        EXPECT_CALL(sceneGraph, setRainActive(false)).Times(1);
+        EXPECT_CALL(sceneGraph, setRainActive(true)).Times(1);
+    }
+    callEnableRain(1);
+    EXPECT_TRUE(area->isRainEnabled());
+    EXPECT_TRUE(area->isWeatherOn());
+    EXPECT_TRUE(area->isRainActive());
+
+    // Leader standing in a weatherless room suppresses rain emission.
+    Room indoorRoom("m01aa_indoor", glm::vec3(0.0f), nullptr, nullptr);
+    Room outdoorRoom("m01aa_outdoor", glm::vec3(0.0f), nullptr, nullptr);
+    auto leader = game.newCreature();
+    leader->setRoom(&indoorRoom);
+    ASSERT_TRUE(game.party().addMember(kNpcPlayer, leader));
+    TestGameModule::setAreaWeatherlessRooms(*area, {"m01aa_indoor"});
+    EXPECT_FALSE(area->isRainActive());
+
+    // Moving to an outdoor room restores active rain.
+    leader->setRoom(&outdoorRoom);
+    EXPECT_TRUE(area->isRainActive());
+
+    callEnableRain(0);
+    EXPECT_FALSE(area->isRainEnabled());
+    EXPECT_FALSE(area->isWeatherOn());
+    EXPECT_FALSE(area->isRainActive());
+
+    // With ChanceRain > 0, disabling scripted rain preserves natural weather when active.
+    TestGameModule::setAreaChanceRain(*area, 100);
+    callEnableRain(1);
+    callEnableRain(0);
+    EXPECT_FALSE(area->isRainEnabled());
+    EXPECT_TRUE(area->isWeatherOn());
+    EXPECT_TRUE(area->isRainActive());
 }

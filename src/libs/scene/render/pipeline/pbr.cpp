@@ -885,6 +885,9 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
 void PBRRenderPipeline::beginTransparentGeometryPass() {
     _context.bindDrawFramebuffer(*_targets.fbTransparentGeometry, {0, 1});
     _context.clearColor({0.0f, 0.0f, 0.0f, 1.0f});
+    if (_options.lighting == 1) {
+        _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
+    }
     _context.pushBlendMode(BlendMode::OIT_Transparent);
     _context.pushDepthMask(false);
 }

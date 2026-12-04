@@ -28,6 +28,7 @@
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/textureregistry.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/scene/collision.h"
@@ -44,6 +45,7 @@
 #include "reone/scene/node/sound.h"
 #include "reone/scene/node/trigger.h"
 #include "reone/scene/node/walkmesh.h"
+#include "reone/scene/particleutil.h"
 #include "reone/scene/render/pipeline.h"
 #include "reone/system/logutil.h"
 
@@ -101,6 +103,8 @@ void SceneGraph::clear() {
     _shadowActive = false;
     _shadowStrength = 0.0f;
     _taaFrameIndex = 0;
+    _rainActive = false;
+    _rainTime = 0.0f;
     if (_renderPipeline) {
         _renderPipeline->invalidateHistory();
     }
@@ -181,6 +185,9 @@ void SceneGraph::update(float dt) {
     _frameEffects.deltaTime = dt;
     _forceSightPhase = std::fmod(_forceSightPhase + dt, kForceSightPulsePeriod);
     _textureTime += dt;
+    if (_rainActive && dt > 0.0f) {
+        _rainTime = std::fmod(_rainTime + dt, 1000.0f);
+    }
     if (_updateRoots) {
         for (auto &root : _modelRoots) {
             root->update(dt);
@@ -733,6 +740,32 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     for (auto &mesh : _shellMeshes) {
         auto &model = mesh->model();
         mesh->renderBumpedOutShell(pass, *model.bumpedOutShellTexture(), model.bumpedOutShellOffset());
+    }
+    if (_rainActive && _graphicsOpt.particles && _graphicsOpt.pbr && _graphicsOpt.lighting == 1 && _name == "main") {
+        renderRain(pass);
+    }
+}
+
+void SceneGraph::renderRain(IRenderPass &pass) {
+    if (!_activeCamera || !_activeCamera->camera()) {
+        return;
+    }
+    auto texture = _graphicsSvc.textureRegistry.get(TextureName::ssaoRgb);
+    if (!texture) {
+        return;
+    }
+    const auto &camera = _activeCamera->camera();
+    const glm::mat4 &view = camera->view();
+    const glm::vec3 cameraRight(view[0][0], view[1][0], view[2][0]);
+    const glm::vec3 cameraForward(-view[0][2], -view[1][2], -view[2][2]);
+
+    auto particles = particleutil::buildRainParticles(camera->position(), cameraForward, cameraRight, _rainTime);
+    for (size_t offset = 0; offset < particles.size(); offset += kMaxParticles) {
+        const size_t batchSize = std::min(static_cast<size_t>(kMaxParticles), particles.size() - offset);
+        std::vector<ParticleInstance> batch(
+            particles.begin() + static_cast<ptrdiff_t>(offset),
+            particles.begin() + static_cast<ptrdiff_t>(offset + batchSize));
+        pass.drawParticles(*texture, FaceCullMode::None, false, glm::ivec2(1, 1), batch);
     }
 }
 

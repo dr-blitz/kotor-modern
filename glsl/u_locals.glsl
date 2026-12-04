@@ -18,6 +18,7 @@ const int FEATURE_FORCEGLOW = 1 << 16;
 const int FEATURE_MAINTEXARRAY = 1 << 17;
 const int FEATURE_SKINTONE = 1 << 18;
 const int FEATURE_RELIEF = 1 << 19;
+const int FEATURE_MODERN_HDR = 1 << 20;
 
 layout(std140) uniform Locals {
     mat4 uModel;

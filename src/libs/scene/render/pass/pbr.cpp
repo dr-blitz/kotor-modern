@@ -160,6 +160,9 @@ int PBRRenderPass::materialFeatureMask(const Material &material) const {
     if (material.relief) {
         mask |= UniformsFeatureFlags::relief;
     }
+    if (_options.lighting == 1 && material.type == MaterialType::TransparentModel) {
+        mask |= UniformsFeatureFlags::modernhdr;
+    }
     return mask;
 }
 
@@ -220,6 +223,9 @@ void PBRRenderPass::drawSaber(Mesh &mesh,
             applyMaterialToLocals(material, locals);
         });
         program.setUniform("uSaberTrailEnd", trailEnd);
+        if (_options.lighting == 1) {
+            program.setUniform("uSaberLight", _options.saberLight);
+        }
         mesh.draw(_statistic);
     });
 }
@@ -253,10 +259,13 @@ void PBRRenderPass::drawParticles(Texture &texture,
                                   const std::vector<ParticleInstance> &particles) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitParticles));
     _context.bindTexture(texture, TextureUnits::mainTex);
-    _uniforms.setLocals([&premultipliedAlpha](auto &locals) {
+    _uniforms.setLocals([this, &premultipliedAlpha](auto &locals) {
         locals.reset();
         if (premultipliedAlpha) {
             locals.featureMask |= UniformsFeatureFlags::premulalpha;
+        }
+        if (_options.lighting == 1) {
+            locals.featureMask |= UniformsFeatureFlags::modernhdr;
         }
     });
     _uniforms.setParticles([&gridSize, &premultipliedAlpha, &particles](auto &p) {

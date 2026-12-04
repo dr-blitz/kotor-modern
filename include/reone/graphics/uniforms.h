@@ -58,6 +58,7 @@ struct UniformsFeatureFlags {
     static constexpr int maintexarray = 1 << 17;
     static constexpr int skintone = 1 << 18;
     static constexpr int relief = 1 << 19;
+    static constexpr int modernhdr = 1 << 20;
 };
 
 struct alignas(16) GlobalUniformsLight {

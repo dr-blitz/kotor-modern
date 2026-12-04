@@ -2,6 +2,9 @@
 #include "u_locals.glsl"
 
 #include "i_forcesight.glsl"
+#ifdef R_LIGHTING_MODERN
+#include "i_gamma.glsl"
+#endif
 #include "i_luma.glsl"
 #include "i_math.glsl"
 #include "i_lighting.glsl"
@@ -9,6 +12,10 @@
 #include "i_oit.glsl"
 
 #include "i_envmap.glsl"
+
+#ifdef R_LIGHTING_MODERN
+uniform float uSaberLight;
+#endif
 
 uniform sampler2D sMainTex;
 uniform sampler2DArray sMainTexArray;
@@ -23,6 +30,9 @@ in vec3 fragNormalWorld;
 in vec2 fragUV1;
 in vec2 fragUV2;
 in mat3 fragTBN;
+#ifdef R_LIGHTING_MODERN
+in float fragSaberTrail;
+#endif
 
 layout(location = 0) out vec4 fragColor1;
 layout(location = 1) out vec4 fragColor2;
@@ -56,16 +66,40 @@ void main() {
         discard;
     }
 
+#ifdef R_LIGHTING_MODERN
+    bool modernHdr = isFeatureEnabled(FEATURE_MODERN_HDR);
+    vec3 modelColor = modernHdr ? gammaToLinear(max(uColor.rgb, vec3(0.0))) : uColor.rgb;
+    vec3 ambientColor = modernHdr ? gammaToLinear(max(uAmbientColor.rgb, vec3(0.0))) : uAmbientColor.rgb;
+    vec3 diffuseMatColor = modernHdr ? gammaToLinear(max(uDiffuseColor.rgb, vec3(0.0))) : uDiffuseColor.rgb;
+    vec3 selfIllum = modernHdr ? gammaToLinear(max(uSelfIllumColor.rgb, vec3(0.0))) : uSelfIllumColor.rgb;
+    vec3 worldAmbient = modernHdr ? gammaToLinear(max(uWorldAmbientColor.rgb, vec3(0.0))) : uWorldAmbientColor.rgb;
+    if (modernHdr) {
+        diffuseColor = gammaToLinear(max(diffuseColor, vec3(0.0)));
+    }
+#else
+    vec3 modelColor = uColor.rgb;
+    vec3 ambientColor = uAmbientColor.rgb;
+    vec3 diffuseMatColor = uDiffuseColor.rgb;
+    vec3 selfIllum = uSelfIllumColor.rgb;
+    vec3 worldAmbient = uWorldAmbientColor.rgb;
+#endif
+
     vec3 ambient = vec3(0.0);
-    vec3 diffuse = uSelfIllumColor.rgb;
+    vec3 diffuse = selfIllum;
     if (isFeatureEnabled(FEATURE_LIGHTMAP)) {
         vec4 lightmapSample = texture(sLightmap, fragUV2);
-        diffuse += lightmapSample.rgb;
+        vec3 lmColor = lightmapSample.rgb;
+#ifdef R_LIGHTING_MODERN
+        if (modernHdr) {
+            lmColor = gammaToLinear(max(lmColor, vec3(0.0)));
+        }
+#endif
+        diffuse += lmColor;
         if (isFeatureEnabled(FEATURE_WATER)) {
             diffuse = mix(vec3(1.0), diffuse, 0.2);
         }
     } else if (!isFeatureEnabled(FEATURE_STATIC)) {
-        ambient += uAmbientColor.rgb * uWorldAmbientColor.rgb;
+        ambient += ambientColor * worldAmbient;
     }
     for (int i = 0; i < uNumLights; ++i) {
         if (isFeatureEnabled(FEATURE_STATIC) && uLights[i].dynamicType != LIGHT_DYNAMIC_TYPE_ALL) {
@@ -73,22 +107,32 @@ void main() {
         }
         vec3 lightPos = uLights[i].position.xyz - fragPosWorld.xyz;
         float lightDist = length(lightPos);
+#ifdef R_LIGHTING_MODERN
+        float maxDist = modernHdr ? uLights[i].radius : uLights[i].radius * uLights[i].radius;
+        if (lightDist > maxDist) {
+            continue;
+        }
+        float attenuation = modernHdr ? lightAttenuationModern(uLights[i], lightDist)
+                                      : lightAttenuationQuadratic(uLights[i], lightDist);
+        vec3 lightColor = modernHdr ? gammaToLinear(max(uLights[i].color.rgb, vec3(0.0))) : uLights[i].color.rgb;
+#else
         if (lightDist > uLights[i].radius * uLights[i].radius) {
             continue;
         }
-        vec3 lightDir = lightPos / max(1e-4, lightDist);
-        float diff = max(0.0, dot(normal, lightDir));
         float attenuation = lightAttenuationQuadratic(uLights[i], lightDist);
         vec3 lightColor = uLights[i].color.rgb;
+#endif
+        vec3 lightDir = lightPos / max(1e-4, lightDist);
+        float diff = max(0.0, dot(normal, lightDir));
         if (uLights[i].ambientOnly) {
-            ambient += uLights[i].multiplier * attenuation * uAmbientColor.rgb * lightColor;
+            ambient += uLights[i].multiplier * attenuation * ambientColor * lightColor;
         } else {
-            diffuse += uLights[i].multiplier * diff * attenuation * uDiffuseColor.rgb * lightColor;
+            diffuse += uLights[i].multiplier * diff * attenuation * diffuseMatColor * lightColor;
         }
     }
     vec3 lighting = min(vec3(1.0), ambient + max(vec3(0.0), diffuse));
 
-    vec3 objectColor = lighting * uColor.rgb * diffuseColor;
+    vec3 objectColor = lighting * modelColor * diffuseColor;
     if (uForceSight != 0 && isFeatureEnabled(FEATURE_FORCEGLOW)) {
         // The glow is added over the scene: its own colour weighted by the
         // texture's coverage.
@@ -96,13 +140,18 @@ void main() {
         if (objectAlpha == 0.0) {
             discard;
         }
-        objectColor = forceSightGlow(diffuseColor, uForceSightColor) / objectAlpha;
+        objectColor = forceSightGlow(mainTexSample.rgb, uForceSightColor) / objectAlpha;
         float glowWeight = OIT_weight(gl_FragCoord.z, objectAlpha);
         fragColor1 = vec4(objectColor * glowWeight, objectAlpha);
         fragColor2 = vec4(glowWeight);
         return;
     }
     if (uForceSight != 0) {
+#ifdef R_LIGHTING_MODERN
+        if (modernHdr) {
+            objectColor = linearToGamma(clamp(objectColor, 0.0, 1.0));
+        }
+#endif
         objectColor = forceSightGrey(objectColor);
         objectAlpha *= uForceSightColor.a;
     } else {
@@ -110,11 +159,29 @@ void main() {
             vec3 I = normalize(fragPosWorld.xyz - uCameraPosition.xyz);
             vec3 R = reflect(I, normal);
             vec4 envmapSample = sampleEnvMap(sEnvMap, sEnvMapCube, R);
-            objectColor += envmapSample.rgb * (1.0 - diffuseAlpha);
+            vec3 envColor = envmapSample.rgb;
+#ifdef R_LIGHTING_MODERN
+            if (modernHdr) {
+                envColor = gammaToLinear(max(envColor, vec3(0.0)));
+            }
+#endif
+            objectColor += envColor * (1.0 - diffuseAlpha);
         }
         if (isFeatureEnabled(FEATURE_WATER)) {
             objectColor *= uWaterAlpha;
         }
+#ifdef R_LIGHTING_MODERN
+        if (modernHdr && isFeatureEnabled(FEATURE_SABER)) {
+            float trailFade = 1.0 - smoothstep(0.15, 1.0, fragSaberTrail);
+            float saberGlow = 1.4 + 1.4 * clamp(uSaberLight, 0.0, 2.0);
+            vec3 coreColor = max(selfIllum, vec3(0.85)) * modelColor * diffuseColor;
+            objectColor = coreColor * saberGlow * mix(0.25, 1.0, trailFade);
+            objectAlpha *= trailFade;
+            if (objectAlpha <= 0.0) {
+                discard;
+            }
+        }
+#endif
     }
 
     if (isFeatureEnabled(FEATURE_PREMULALPHA)) {
@@ -127,6 +194,12 @@ void main() {
         }
         objectColor /= objectAlpha;
     }
+#ifdef R_LIGHTING_MODERN
+    if (modernHdr && uForceSight == 0) {
+        // Encode for f_oit_blend's gammaToLinear while preserving HDR headroom in RGBA16F.
+        objectColor = linearToGamma(max(objectColor, vec3(0.0)));
+    }
+#endif
 
     float w = OIT_weight(gl_FragCoord.z, objectAlpha);
     fragColor1 = vec4(objectColor * w, objectAlpha);

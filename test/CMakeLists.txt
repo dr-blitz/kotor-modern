@@ -278,6 +278,7 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/graphics/materialguess.cpp
         ${TESTS_SOURCE_DIR}/scene/lightrank.cpp
         ${TESTS_SOURCE_DIR}/scene/dynamiclight.cpp
+        ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
         ${TESTS_SOURCE_DIR}/fixtures/audio.cpp
         ${TESTS_SOURCE_DIR}/fixtures/graphics.cpp
         ${TESTS_SOURCE_DIR}/fixtures/resource.cpp

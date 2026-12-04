@@ -928,6 +928,17 @@ public:
 
     // END Fog
 
+    // Weather
+
+    /** Enable or disable scripted rain for this area (TSL EnableRain). */
+    void setRainEnabled(bool enabled);
+    bool isRainEnabled() const { return _rainEnabled; }
+    bool isWeatherOn() const { return _weatherOn; }
+    /** Whether rain is currently active and not suppressed by the leader's room. */
+    bool isRainActive() const;
+
+    // END Weather
+
     // Scripts
 
     /** Runs the creation script of every creature here that has not run it yet. */
@@ -1014,6 +1025,10 @@ private:
     std::set<std::string> _weatherlessRooms;
     /** Rain or snow falls. */
     bool _weatherOn {false};
+    /** Explicit scripted rain override set via EnableRain. */
+    bool _rainEnabled {false};
+    /** Cached rain state last pushed to this area's scene graph. */
+    bool _sceneRainActive {false};
     /** Seconds of play until the weather is rolled again. */
     float _weatherTimer {0.0f};
     /** Seconds until lightning may strike again. */
@@ -1217,6 +1232,8 @@ private:
      * distant, unless the controlled creature's room has weather off.
      */
     void updateWeather(float dt);
+    bool isLeaderInWeatherlessRoom() const;
+    void syncRainSceneState();
     void loadVIS();
     void applySceneProperties();
     void attachRoomToSceneGraph(Room &room);
