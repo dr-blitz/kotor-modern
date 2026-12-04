@@ -12,7 +12,10 @@
   writes the built engine as swkotor.exe (KOTOR 2: swkotor2.exe) with its runtime DLLs and shaderpack.erf,
   writes a modern reone.cfg (borderless at the desktop resolution unless told otherwise), and records all of
   it in _vanilla_backup\deploy.json. Uninstall preserves reone.cfg, mods.json and outfits.json under
-  %LOCALAPPDATA%\kotor-modern\<gameId> and the next deploy restores them.
+  %LOCALAPPDATA%\kotor-modern\<gameId> and the next deploy restores them. It also keeps engine.log and crashes\
+  there, timestamped under logs\ and crashes\, so a later uninstall never overwrites an earlier one.
+  A deploy refuses to run when the game's executable is already an x64 PE or identical to our engine but no
+  deploy.json records it: backing that up would replace the only vanilla copy with the engine.
 
   -Uninstall restores every backed-up file after checking its hash and removes the files the deployer created.
   -Status only reads: it reports whether the engine is deployed, whether every deployed file and backup still
@@ -264,6 +267,13 @@ function Assert-X64([string]$Path) {
     if ($machine -ne 0x8664) { throw ('Not an x64 executable (PE machine 0x{0:X4}): {1}' -f $machine, $Path) }
 }
 
+# True for an executable that is already x64 or byte-identical to our engine.
+function Test-LooksDeployed([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    if ((Get-Sha256 $Path) -eq (Get-Sha256 $engineSource)) { return $true }
+    try { Assert-X64 $Path; return $true } catch { return $false }
+}
+
 function Assert-NotRunning([string]$Folder) {
     $prefix = [IO.Path]::GetFullPath($Folder).TrimEnd('\') + '\'
     $busy = Get-Process -ErrorAction SilentlyContinue | Where-Object {
@@ -319,6 +329,10 @@ function Invoke-Deploy {
     if (-not (Test-Path -LiteralPath $engineSource)) { throw "engine.exe is not built: $engineSource (run modern\build-x64.ps1)" }
     if (-not (Test-Path -LiteralPath $shaderSource)) { throw "shaderpack.erf is not built: $shaderSource (run modern\build-x64.ps1)" }
     Assert-X64 $engineSource
+    # No deploy.json yet the executable is already ours: a backup would overwrite the only vanilla copy.
+    if (Test-LooksDeployed (Join-Path $root $exeName)) {
+        throw "$exeName in $root is already an x64 engine, but no deploy is recorded ($manifestPath). Backing it up would lose the vanilla executable. Restore the vanilla file first (Steam: Verify integrity of game files; GOG: Verify/Repair), then deploy again."
+    }
     $dlls = @(Get-ChildItem -LiteralPath $bin -File -Filter '*.dll' | Sort-Object Name)
     if ($dlls.Count -eq 0) { throw "No runtime DLLs beside engine.exe in $bin; the build output looks incomplete" }
 
@@ -555,6 +569,20 @@ function Get-SavedDataSource([string]$Id, [string]$Name) {
     return $saved
 }
 
+# shortcut: the stamp has millisecond resolution, two uninstalls in the same millisecond would merge.
+function Save-EngineOutput([string]$Id, [string]$Name, [string]$Source) {
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmssfff'
+    $base = Join-Path $env:LOCALAPPDATA "kotor-modern\$Id"
+    $files = if (Test-Path -LiteralPath $Source -PathType Container) { @(Get-ChildItem -LiteralPath $Source -File -Recurse) } else { @(Get-Item -LiteralPath $Source) }
+    foreach ($file in $files) {
+        $dest = if ($Name -eq 'crashes') {
+            Join-Path $base ("crashes\$stamp\" + $file.FullName.Substring($Source.Length).TrimStart('\'))
+        } else { Join-Path $base "logs\engine-$stamp.log" }
+        Write-Step 'Keep' $Name "to $dest"
+        if (-not $DryRun) { $null = Copy-Verified $file.FullName $dest }
+    }
+}
+
 function Invoke-Uninstall {
     $deployment = Find-Deployment
     if (-not $deployment) {
@@ -628,6 +656,7 @@ function Invoke-Uninstall {
         if ($restored -contains $name) { continue }
         $target = Join-Path $root $name
         if (-not (Test-Path -LiteralPath $target)) { continue }
+        if ($name -eq 'engine.log' -or $name -eq 'crashes') { Save-EngineOutput $manifest.gameId $name $target }
         Write-Step 'Delete' $name 'engine output'
         if (-not $DryRun) { Remove-Item -LiteralPath $target -Force -Recurse }
     }

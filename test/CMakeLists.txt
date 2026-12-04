@@ -275,6 +275,11 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/graphics/shadow.cpp
         ${TESTS_SOURCE_DIR}/graphics/materialguess.cpp
         ${TESTS_SOURCE_DIR}/scene/lightrank.cpp
+        ${TESTS_SOURCE_DIR}/scene/dynamiclight.cpp
+        ${TESTS_SOURCE_DIR}/fixtures/audio.cpp
+        ${TESTS_SOURCE_DIR}/fixtures/graphics.cpp
+        ${TESTS_SOURCE_DIR}/fixtures/resource.cpp
+        ${TESTS_SOURCE_DIR}/fixtures/scene.cpp
         ${TESTS_SOURCE_DIR}/scene/pbrpostprocessing.cpp
         ${TESTS_SOURCE_DIR}/game/options.cpp
         ${TESTS_SOURCE_DIR}/apps/engine/optionsparser.cpp
@@ -297,5 +302,5 @@ if(REONE_MODERN_TESTS)
     target_include_directories(modern_tests PRIVATE ${REONE_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/src/apps/engine)
     # outfit.cpp is normally compiled under src/pch.h. This target has no PCH.
     target_compile_options(modern_tests PRIVATE ${MODERN_PCH_OPTIONS})
-    target_link_libraries(modern_tests PRIVATE GTest::gtest_main ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} $<$<BOOL:${WIN32}>:winmm>)
+    target_link_libraries(modern_tests PRIVATE scene resource graphics audio system GTest::gmock_main ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} $<$<BOOL:${WIN32}>:winmm>)
 endif()
