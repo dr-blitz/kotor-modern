@@ -23,6 +23,7 @@
 #include "reone/resource/container/keybif.h"
 #include "reone/resource/container/rim.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/system/logutil.h"
 
 namespace reone {
 
@@ -151,11 +152,26 @@ std::optional<Resource> Resources::find(const ResourceId &id) {
 std::optional<Resource> Resources::findExcludingOwners(
     const ResourceId &id,
     const std::set<ResourceOwner> &excludedOwners) {
-    auto container = _containers.resolve(holds(id), excludedOwners);
-    if (!container) {
-        return std::nullopt;
+    for (const auto *container : _containers.candidates(holds(id))) {
+        if (excludedOwners.count(container->owner) != 0) {
+            continue;
+        }
+        try {
+            auto data = container->provider->findResourceData(id);
+            if (data) {
+                return Resource {std::move(*data), ResourceContainerList::sourceRef(*container)};
+            }
+            warn("Failed to read resource " + id.string() + " from " +
+                 describe(ResourceContainerList::sourceRef(*container)) + "; trying next source",
+                 LogChannel::Resources);
+        } catch (const std::exception &ex) {
+            warn("Error reading resource " + id.string() + " from " +
+                 describe(ResourceContainerList::sourceRef(*container)) + ": " + ex.what() +
+                 "; trying next source",
+                 LogChannel::Resources);
+        }
     }
-    return Resource {*container->provider->findResourceData(id), ResourceContainerList::sourceRef(*container)};
+    return std::nullopt;
 }
 
 std::optional<ResourceSourceRef> Resources::locate(const ResourceId &id) const {

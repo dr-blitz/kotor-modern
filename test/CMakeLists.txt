@@ -154,6 +154,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/gui/tooltip.cpp
     ${TESTS_SOURCE_DIR}/json/gff.cpp
     ${TESTS_SOURCE_DIR}/resource/archivevalidation.cpp
+    ${TESTS_SOURCE_DIR}/resource/foldercontainer.cpp
     ${TESTS_SOURCE_DIR}/resource/gameprobe.cpp
     ${TESTS_SOURCE_DIR}/resource/modulediscovery.cpp
     ${TESTS_SOURCE_DIR}/resource/moduleloading.cpp
@@ -292,6 +293,7 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/gui/layout.cpp
         ${TESTS_SOURCE_DIR}/game/camera_feel.cpp
         ${TESTS_SOURCE_DIR}/game/outfit.cpp
+        ${TESTS_SOURCE_DIR}/resource/foldercontainer.cpp
         ${TESTS_SOURCE_DIR}/resource/modsettings.cpp
         ${TESTS_SOURCE_DIR}/crash/dump.cpp
         ${CMAKE_SOURCE_DIR}/src/libs/game/outfit.cpp

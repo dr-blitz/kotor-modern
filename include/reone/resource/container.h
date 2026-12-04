@@ -32,6 +32,8 @@ public:
 
     virtual std::optional<ByteBuffer> findResourceData(const ResourceId &id) = 0;
 
+    virtual std::optional<std::filesystem::path> locatePath(const ResourceId &id) const { return std::nullopt; }
+
     virtual const std::unordered_set<ResourceId> &resourceIds() const = 0;
 };
 
