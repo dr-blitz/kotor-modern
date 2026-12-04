@@ -66,6 +66,8 @@ static const std::string kFragPBRSSGIBlur = "f_pbr_ssgiblur";
 static const std::string kFragPBRVelocity = "f_pbr_velocity";
 static const std::string kFragPBRVelocityDebug = "f_pbr_velview";
 static const std::string kFragPBRDlaaPrep = "f_pbr_dlaaprep";
+static const std::string kFragPBRLogLuminance = "f_pbr_loglum";
+static const std::string kFragPBRAutoExposure = "f_pbr_adapt";
 static const std::string kFragPBRTonemap = "f_pbr_tonemap";
 static const std::string kFragPBRWalkmesh = "f_pbr_walkmesh";
 static const std::string kFragNull = "f_null";
@@ -136,6 +138,8 @@ void Shaders::init() {
     auto fragPBRVelocity = initShader(ShaderType::Fragment, kFragPBRVelocity);
     auto fragPBRVelocityDebug = initShader(ShaderType::Fragment, kFragPBRVelocityDebug);
     auto fragPBRDlaaPrep = initShader(ShaderType::Fragment, kFragPBRDlaaPrep);
+    auto fragPBRLogLuminance = initShader(ShaderType::Fragment, kFragPBRLogLuminance);
+    auto fragPBRAutoExposure = initShader(ShaderType::Fragment, kFragPBRAutoExposure);
     auto fragPBRTonemap = initShader(ShaderType::Fragment, kFragPBRTonemap);
     auto fragPBRWalkmesh = initShader(ShaderType::Fragment, kFragPBRWalkmesh);
     auto fragNull = initShader(ShaderType::Fragment, kFragNull);
@@ -185,6 +189,8 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::pbrVelocity, initShaderProgram({vertPassthrough, fragPBRVelocity}));
     _shaderRegistry.add(ShaderProgramId::pbrVelocityDebug, initShaderProgram({vertPassthrough, fragPBRVelocityDebug}));
     _shaderRegistry.add(ShaderProgramId::pbrDlaaPrep, initShaderProgram({vertPassthrough, fragPBRDlaaPrep}));
+    _shaderRegistry.add(ShaderProgramId::pbrLogLuminance, initShaderProgram({vertPassthrough, fragPBRLogLuminance}));
+    _shaderRegistry.add(ShaderProgramId::pbrAutoExposure, initShaderProgram({vertPassthrough, fragPBRAutoExposure}));
     _shaderRegistry.add(ShaderProgramId::pbrTonemap, initShaderProgram({vertPassthrough, fragPBRTonemap}));
     _shaderRegistry.add(ShaderProgramId::pbrWalkmesh, initShaderProgram({vertWalkmesh, fragPBRWalkmesh}));
     _shaderRegistry.add(ShaderProgramId::dirLightShadows, initShaderProgram({vertShadows, geomDirLightShadows, fragNull}));
@@ -300,6 +306,7 @@ std::shared_ptr<ShaderProgram> Shaders::initShaderProgram(std::vector<std::share
     program->setUniform("sVelocity", TextureUnits::velocity);
     program->setUniform("sGIHistory", TextureUnits::giHistory);
     program->setUniform("sGI", TextureUnits::gi);
+    program->setUniform("sAutoExposure", TextureUnits::autoExposure);
     program->setUniform("sHilights", TextureUnits::hilights);
     program->setUniform("sOITAccum", TextureUnits::oitAccum);
     program->setUniform("sOITRevealage", TextureUnits::oitRevealage);

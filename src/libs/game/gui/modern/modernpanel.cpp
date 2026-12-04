@@ -464,6 +464,7 @@ void ModernPanel::drawGraphicsTab(Game &game) {
     ImGui::SameLine();
     ImGui::TextDisabled("off is Classic; the pipeline rebuilds this frame");
     ImGui::BeginDisabled(!modernLighting);
+    ImGui::Checkbox("Auto Exposure", &options.autoExposure);
     float exposure = options.exposure;
     if (ImGui::SliderFloat("Exposure (EV)", &exposure, -8.0f, 8.0f, "%.2f")) {
         options.exposure = std::clamp(exposure, -8.0f, 8.0f);

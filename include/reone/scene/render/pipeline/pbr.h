@@ -114,6 +114,9 @@ private:
         std::shared_ptr<graphics::Texture> cbGI;
         std::shared_ptr<graphics::Texture> cbGIBlur;
         std::shared_ptr<graphics::Texture> cbGIHistory;
+        std::shared_ptr<graphics::Texture> cbLuminance;
+        std::shared_ptr<graphics::Texture> cbAutoExposure;
+        std::shared_ptr<graphics::Texture> cbAutoExposureHistory;
         std::shared_ptr<graphics::Texture> cbPing;
         std::shared_ptr<graphics::Texture> cbPingHalf;
         std::shared_ptr<graphics::Texture> cbPong;
@@ -138,6 +141,9 @@ private:
         std::shared_ptr<graphics::Framebuffer> fbGI;
         std::shared_ptr<graphics::Framebuffer> fbGIBlur;
         std::shared_ptr<graphics::Framebuffer> fbGIHistory;
+        std::shared_ptr<graphics::Framebuffer> fbLuminance;
+        std::shared_ptr<graphics::Framebuffer> fbAutoExposure;
+        std::shared_ptr<graphics::Framebuffer> fbAutoExposureHistory;
         std::shared_ptr<graphics::Framebuffer> fbPing;
         std::shared_ptr<graphics::Framebuffer> fbPingHalf;
         std::shared_ptr<graphics::Framebuffer> fbPong;
@@ -154,6 +160,8 @@ private:
 
     /** The history copy holds the previous frame's lit opaque colour. */
     bool _giHistoryValid {false};
+    /** Seeded after the first auto-exposure pass so frame 0 snaps without lag. */
+    bool _exposureHistoryValid {false};
 
     void initRenderTargets();
     void initSSAOSamples();
@@ -172,6 +180,7 @@ private:
 
     void combineOpaqueGeometry(const glm::vec3 &clearColor);
     void blendTransparentGeometry();
+    void computeAutoExposure(float deltaTime);
     void toneMap();
 
     void beginDirLightShadowsPass();

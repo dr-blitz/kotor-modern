@@ -115,3 +115,8 @@ TEST(GraphicsOptions, clampBloomIntensity_clamps_finite_values_and_defaults_non_
     EXPECT_FLOAT_EQ(0.25f, clampBloomIntensity(std::numeric_limits<float>::infinity()));
     EXPECT_FLOAT_EQ(0.25f, clampBloomIntensity(-std::numeric_limits<float>::infinity()));
 }
+
+TEST(GraphicsOptions, autoExposure_defaults_to_enabled) {
+    const GraphicsOptions defaults;
+    EXPECT_TRUE(defaults.autoExposure);
+}

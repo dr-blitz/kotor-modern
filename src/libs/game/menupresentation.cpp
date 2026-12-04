@@ -59,6 +59,7 @@ const std::string kSsrKey {"ssr"};
 const std::string kSharpenKey {"sharpen"};
 const std::string kDlaaKey {"dlaa"};
 const std::string kLightingKey {"lighting"};
+const std::string kAutoExposureKey {"auto_exposure"};
 const std::string kExposureKey {"exposure"};
 const std::string kBakedLightStrengthKey {"bakedlightstrength"};
 const std::string kMaterialDetailKey {"materialdetail"};
@@ -601,6 +602,7 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kSsaoKey, options.ssao ? 1 : 0},
                                      {kSsrKey, options.ssr ? 1 : 0},
                                      {kLightingKey, options.lighting},
+                                     {kAutoExposureKey, options.autoExposure ? 1 : 0},
                                      {kExposureKey, options.exposure},
                                      {kBakedLightStrengthKey, options.bakedLightStrength},
                                      {kMaterialDetailKey, options.materialDetail},

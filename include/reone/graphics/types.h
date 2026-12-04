@@ -193,6 +193,7 @@ struct TextureUnits {
     static constexpr int velocity = 21;
     static constexpr int giHistory = 22;
     static constexpr int gi = 23;
+    static constexpr int autoExposure = 24;
 };
 
 // MDL

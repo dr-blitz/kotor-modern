@@ -88,6 +88,8 @@ struct FrameEffects {
     std::optional<VideoEffect> videoEffect;
     /** The colour the frame shows where no geometry is drawn: the scene's fog colour. */
     glm::vec3 clearColor {0.0f};
+    /** Elapsed time in seconds for frame-rate-independent effects (auto-exposure adaptation). */
+    float deltaTime {0.0f};
 };
 
 class IRenderPipeline {

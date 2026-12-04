@@ -186,6 +186,8 @@ struct GraphicsOptions {
     bool dlaa {false};
     /** 0 classic: the lightmap is a shadow mask and the frame is clamped to LDR; 1 modern: baked light, HDR, tone mapping. */
     int lighting {0};
+    /** Modern lighting only: clamped GPU auto-exposure adapting to scene luminance. */
+    bool autoExposure {true};
     /** Modern lighting only: exposure in EV before the tone-mapping curve. */
     float exposure {0.0f};
     /** Modern lighting only: scale of the lightmap as baked irradiance. */

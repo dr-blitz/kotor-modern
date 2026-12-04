@@ -91,6 +91,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("sharpen", value<bool>()->default_value(options->graphics.sharpen), "enable image sharpening")                         //
         ("dlaa", value<bool>()->default_value(options->graphics.dlaa), "enable DLAA (needs modern lighting, an RTX card and the Streamline DLLs)") //
         ("lighting", value<int>()->default_value(options->graphics.lighting), "0 classic, 1 modern: baked light, HDR and tone mapping") //
+        ("auto-exposure", value<bool>()->default_value(options->graphics.autoExposure), "modern lighting clamped auto-exposure") //
+        ("auto_exposure", value<bool>()->default_value(options->graphics.autoExposure), "modern lighting clamped auto-exposure in configuration") //
         ("exposure", value<float>()->default_value(options->graphics.exposure), "modern lighting exposure in EV")                  //
         ("bakedlightstrength", value<float>()->default_value(options->graphics.bakedLightStrength), "modern lighting lightmap strength") //
         ("materialdetail", value<float>()->default_value(options->graphics.materialDetail), "modern lighting detail normal strength, 0 to 2") //
@@ -235,6 +237,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
     if (options->graphics.lighting != 0 && options->graphics.lighting != 1) {
         throw std::invalid_argument("--lighting must be 0 (classic) or 1 (modern)");
     }
+    options->graphics.autoExposure =
+        !vars["auto-exposure"].defaulted() ? vars["auto-exposure"].as<bool>() : vars["auto_exposure"].as<bool>();
     options->graphics.exposure = vars["exposure"].as<float>();
     if (!std::isfinite(options->graphics.exposure) || std::abs(options->graphics.exposure) > 8.0f) {
         throw std::invalid_argument("--exposure must be a finite number of EV between -8 and 8");

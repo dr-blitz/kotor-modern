@@ -174,6 +174,7 @@ static constexpr float kForceSightPulsePeriod = 2.048f;
 
 void SceneGraph::update(float dt) {
     updateWalkmeshRevision();
+    _frameEffects.deltaTime = dt;
     _forceSightPhase = std::fmod(_forceSightPhase + dt, kForceSightPulsePeriod);
     _textureTime += dt;
     if (_updateRoots) {
@@ -576,7 +577,12 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 light.multiplier = _activeLights[i]->multiplier() * _activeLights[i]->strength();
                 light.radius = _activeLights[i]->radius();
                 light.ambientOnly = static_cast<int>(_activeLights[i]->modelNode().light()->ambientOnly);
-                light.dynamicType = _activeLights[i]->modelNode().light()->dynamicType;
+                int dynamicType = _activeLights[i]->modelNode().light()->dynamicType;
+                if (_graphicsOpt.lighting == 1 && _activeLights[i]->modelNode().name() == "dynamic_light") {
+                    // Runtime DynamicLight (saber glow, blaster bolts, placeable lamps) is not baked into lightmaps.
+                    dynamicType = 1;
+                }
+                light.dynamicType = dynamicType;
             }
             if (hasShadowLight()) {
                 computeLightSpaceMatrices();

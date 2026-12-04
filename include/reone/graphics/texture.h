@@ -135,6 +135,7 @@ public:
 
     void bind();
     void unbind();
+    void generateMipmaps();
 
     void flushGPUToCPU();
 

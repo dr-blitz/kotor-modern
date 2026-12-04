@@ -141,6 +141,12 @@ void Texture::unbind() {
     glBindTexture(getTargetGL(), 0);
 }
 
+void Texture::generateMipmaps() {
+    checkMainThread();
+    bind();
+    glGenerateMipmap(getTargetGL());
+}
+
 void Texture::configure() {
     if (isCubeMap() || isCubeMapArray()) {
         configureCubeMap();

@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 #include <glm/glm.hpp>
@@ -25,6 +26,41 @@
 namespace reone {
 
 namespace graphics {
+
+/**
+ * Computes the next clamped auto-exposure EV from the scene's average linear luminance.
+ * Converts key / avgLuminance to EV, adds biasEv, clamps to [minEv, maxEv], and adapts
+ * exponentially from previousEv. When deltaTime <= 0, snaps immediately to the target EV.
+ * Mirrors glsl/f_pbr_adapt.glsl.
+ */
+inline float computeClampedAutoExposureEv(float avgLuminance,
+                                          float previousEv,
+                                          float deltaTime,
+                                          float minEv = -0.8f,
+                                          float maxEv = 1.2f,
+                                          float key = 0.18f,
+                                          float speed = 2.0f,
+                                          float biasEv = 0.0f) {
+    if (minEv > maxEv) {
+        std::swap(minEv, maxEv);
+    }
+    const float safePrev = std::isfinite(previousEv)
+                               ? std::clamp(previousEv, minEv, maxEv)
+                               : std::clamp(0.0f, minEv, maxEv);
+    if (!std::isfinite(avgLuminance)) {
+        return safePrev;
+    }
+    const float safeKey = (std::isfinite(key) && key > 0.0f) ? key : 0.18f;
+    const float safeBias = std::isfinite(biasEv) ? biasEv : 0.0f;
+    const float safeLuma = std::max(avgLuminance, 1e-4f);
+    const float targetEv = std::clamp(std::log2(safeKey / safeLuma) + safeBias, minEv, maxEv);
+    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+        return targetEv;
+    }
+    const float safeSpeed = (std::isfinite(speed) && speed > 0.0f) ? speed : 0.0f;
+    const float alpha = 1.0f - std::exp(-deltaTime * safeSpeed);
+    return std::clamp(safePrev + (targetEv - safePrev) * alpha, minEv, maxEv);
+}
 
 /**
  * Maps linear scene radiance to linear display values in 0 to 1 with the

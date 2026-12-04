@@ -44,6 +44,7 @@ static constexpr float kSSRPixelStride = 4.0f;
 static constexpr float kSSRMaxSteps = 64.0f;
 
 static constexpr float kVelocityDebugGain = 50.0f;
+static constexpr int kLuminanceSize = 64;
 
 void PBRRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
@@ -314,6 +315,48 @@ void PBRRenderPipeline::initRenderTargets() {
         _targets.fbGIHistory->init();
     }
 
+    // Auto-exposure (modern lighting): 64x64 log-luminance mip chain + 1x1 temporal EV history
+
+    if (_options.lighting == 1) {
+        auto lumProps = getTextureProperties(TextureUsage::ColorBuffer);
+        lumProps.minFilter = Texture::Filtering::LinearMipmapLinear;
+        _targets.cbLuminance = std::make_shared<Texture>(
+            "luminance_color",
+            TextureType::TwoDim,
+            lumProps);
+        _targets.cbLuminance->clear(kLuminanceSize, kLuminanceSize, PixelFormat::R16F);
+        _targets.cbLuminance->init();
+
+        _targets.fbLuminance = std::make_shared<Framebuffer>();
+        _targets.fbLuminance->attachColorDepth(_targets.cbLuminance, nullptr);
+        _targets.fbLuminance->init();
+
+        auto exposureProps = getTextureProperties(TextureUsage::ColorBuffer);
+        exposureProps.minFilter = Texture::Filtering::Nearest;
+        exposureProps.magFilter = Texture::Filtering::Nearest;
+        _targets.cbAutoExposure = std::make_shared<Texture>(
+            "auto_exposure",
+            TextureType::TwoDim,
+            exposureProps);
+        _targets.cbAutoExposure->clear(1, 1, PixelFormat::R16F);
+        _targets.cbAutoExposure->init();
+
+        _targets.fbAutoExposure = std::make_shared<Framebuffer>();
+        _targets.fbAutoExposure->attachColorDepth(_targets.cbAutoExposure, nullptr);
+        _targets.fbAutoExposure->init();
+
+        _targets.cbAutoExposureHistory = std::make_shared<Texture>(
+            "auto_exposure_history",
+            TextureType::TwoDim,
+            exposureProps);
+        _targets.cbAutoExposureHistory->clear(1, 1, PixelFormat::R16F);
+        _targets.cbAutoExposureHistory->init();
+
+        _targets.fbAutoExposureHistory = std::make_shared<Framebuffer>();
+        _targets.fbAutoExposureHistory->attachColorDepth(_targets.cbAutoExposureHistory, nullptr);
+        _targets.fbAutoExposureHistory->init();
+    }
+
     // Output framebuffer
 
     _targets.cbOutput = std::make_unique<Texture>(
@@ -497,6 +540,11 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             applyDLAA(dlaa);
         }
         if (_options.lighting == 1) {
+            if (_options.autoExposure) {
+                computeAutoExposure(effects.deltaTime);
+            } else {
+                _exposureHistoryValid = false;
+            }
             toneMap();
         }
 
@@ -799,16 +847,53 @@ void PBRRenderPipeline::blendTransparentGeometry() {
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
 }
 
+void PBRRenderPipeline::computeAutoExposure(float deltaTime) {
+    if (!_targets.fbLuminance || !_targets.fbAutoExposure || !_targets.fbAutoExposureHistory) {
+        return;
+    }
+    _context.withDepthTestMode(DepthTestMode::None, [this, deltaTime]() {
+        _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrLogLuminance));
+        _context.bindDrawFramebuffer(*_targets.fbLuminance, {0});
+        _context.bindTexture(*_targets.cbPong);
+        _context.withViewport(glm::ivec4(0, 0, kLuminanceSize, kLuminanceSize), [this]() {
+            _context.clearColor();
+            _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+        });
+
+        _context.bindTexture(*_targets.cbLuminance);
+        _targets.cbLuminance->generateMipmaps();
+
+        auto &adapt = _shaderRegistry.get(ShaderProgramId::pbrAutoExposure);
+        _context.useProgram(adapt);
+        adapt.setUniform("uDeltaTime", _exposureHistoryValid ? std::max(0.0f, deltaTime) : 0.0f);
+        _context.bindDrawFramebuffer(*_targets.fbAutoExposure, {0});
+        _context.bindTexture(*_targets.cbLuminance);
+        _context.bindTexture(*_targets.cbAutoExposureHistory, TextureUnits::autoExposure);
+        _context.withViewport(glm::ivec4(0, 0, 1, 1), [this]() {
+            _context.clearColor();
+            _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+        });
+
+        const glm::ivec4 oneByOne {0, 0, 1, 1};
+        _context.blitFramebuffer(*_targets.fbAutoExposure, *_targets.fbAutoExposureHistory, oneByOne, oneByOne);
+        _exposureHistoryValid = true;
+    });
+}
+
 // Tone mapping is the single point where linear HDR becomes the gamma-encoded
 // LDR image: everything after it (lens flares, FXAA, sharpen, video effects)
 // works on the display image as it does with classic lighting.
 void PBRRenderPipeline::toneMap() {
     _uniforms.setScreenEffect([this](auto &se) {
         se.exposure = _options.exposure;
+        se.autoExposureEnabled = _options.autoExposure && _targets.cbAutoExposure ? 1.0f : 0.0f;
     });
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrTonemap));
     _context.bindDrawFramebuffer(*_targets.fbOutput, {0});
     _context.bindTexture(*_targets.cbPong);
+    if (_options.autoExposure && _targets.cbAutoExposure) {
+        _context.bindTexture(*_targets.cbAutoExposure, TextureUnits::autoExposure);
+    }
     _context.clearColorDepth();
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
 }

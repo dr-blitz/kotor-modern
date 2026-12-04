@@ -240,6 +240,7 @@ struct ScreenEffectUniforms {
     float videoScanNoiseEnabled {0.0f};
     float velocityDebugGain {0.0f};
     float exposure {0.0f};
+    float autoExposureEnabled {0.0f};
 };
 
 class Context;

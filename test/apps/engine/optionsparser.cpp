@@ -156,3 +156,24 @@ TEST(OptionsParser, command_line_bloom_values_outrank_configuration) {
     EXPECT_FLOAT_EQ(1.2f, options->graphics.bloomThreshold);
     EXPECT_FLOAT_EQ(0.4f, options->graphics.bloomIntensity);
 }
+
+TEST(OptionsParser, reads_auto_exposure_from_command_line_and_configuration) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    const auto defaults = parseOptions({"engine"});
+    EXPECT_TRUE(defaults->graphics.autoExposure);
+
+    const auto disabledCli = parseOptions({"engine", "--auto-exposure", "0"});
+    EXPECT_FALSE(disabledCli->graphics.autoExposure);
+
+    workingDirectory.writeConfig("auto_exposure=0\n");
+    const auto disabledConfig = parseOptions({"engine"});
+    EXPECT_FALSE(disabledConfig->graphics.autoExposure);
+
+    const auto overriddenCli = parseOptions({"engine", "--auto-exposure", "1"});
+    EXPECT_TRUE(overriddenCli->graphics.autoExposure);
+
+    workingDirectory.writeConfig("auto-exposure=0\n");
+    const auto disabledHyphenConfig = parseOptions({"engine"});
+    EXPECT_FALSE(disabledHyphenConfig->graphics.autoExposure);
+}
