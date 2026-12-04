@@ -1,0 +1,36 @@
+# title: Dark interior and drifting smoke (Taris undercity ruins)
+# shows: Low-light stone ruins illuminated by dim ceiling vents with drifting smoke particles near the rubble.
+# look: Shadow detail without crushing dark greys to black, smoke particle blending and light falloff across walls.
+# game: k1
+# compare: showcase-nogi, showcase-nocontact, showcase-noparallax
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp tar_m04aa
+pause 600
+skipmovie
+camera free
+campos 309.5 241.5 6.2
+camlook 299.0 256.0 4.8
+pause 40
+capture shots/a-smoke-rubble.tga 1
+capture shots/flicker-01.tga 1
+pause 2
+capture shots/flicker-02.tga 1
+pause 2
+capture shots/flicker-03.tga 1
+pause 2
+capture shots/flicker-04.tga 1
+pause 2
+capture shots/flicker-05.tga 1
+campos 307.0 245.0 5.6
+camlook 294.0 264.0 6.0
+pause 40
+capture shots/b-undercity-vents.tga 1
+campos 314.0 236.0 5.0
+camlook 304.0 248.0 4.5
+pause 40
+capture shots/c-low-fog.tga 1
+quit

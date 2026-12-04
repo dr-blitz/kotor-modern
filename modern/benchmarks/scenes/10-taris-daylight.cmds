@@ -1,0 +1,36 @@
+# title: Bright daylight concourse (Taris Upper City North)
+# shows: Bright metallic floor panels, arched strip lights and wide daylight observation windows across the Upper City walkway.
+# look: Exposure balance between bright windows and shadowed floor panels, specular sheen and clean arch edges.
+# game: k1
+# compare: showcase-nogi, showcase-nocontact, showcase-noparallax
+pause 30
+skipmovie
+autoskipenable 1
+autoskipentries 1 1 1 1 1 1 1 1 1 1 1 1
+autoskipreplies 1 1 1 1 1 1 1 1 1 1 1 1
+warp tar_m02ad
+pause 600
+skipmovie
+camera free
+campos 88.5 123.5 2.0
+camlook 97.0 135.0 1.8
+pause 40
+capture shots/a-concourse.tga 1
+capture shots/flicker-01.tga 1
+pause 2
+capture shots/flicker-02.tga 1
+pause 2
+capture shots/flicker-03.tga 1
+pause 2
+capture shots/flicker-04.tga 1
+pause 2
+capture shots/flicker-05.tga 1
+campos 95.0 132.0 2.0
+camlook 112.0 144.0 2.2
+pause 40
+capture shots/b-skyline-windows.tga 1
+campos 91.5 129.0 1.6
+camlook 99.0 138.0 1.3
+pause 40
+capture shots/c-archway-floor.tga 1
+quit
