@@ -497,6 +497,8 @@ void Area::applySceneProperties() {
     fogProperties.farPlane = _fogFar;
     fogProperties.color = fogColor();
     sceneGraph.setFog(fogProperties);
+    _sceneRainActive = isRainActive();
+    sceneGraph.setRainActive(_sceneRainActive);
 }
 
 void Area::setFogColor(const glm::vec3 &color) {
@@ -847,12 +849,43 @@ void Area::updatePartSounds() {
     }
 }
 
+void Area::setRainEnabled(bool enabled) {
+    _rainEnabled = enabled;
+    if (enabled) {
+        _weatherOn = true;
+    } else if (_chanceRain == 0) {
+        _weatherOn = false;
+    }
+    syncRainSceneState();
+}
+
+bool Area::isLeaderInWeatherlessRoom() const {
+    auto leader = _game.party().getLeader();
+    return leader && leader->room() && _weatherlessRooms.count(leader->room()->name()) != 0;
+}
+
+bool Area::isRainActive() const {
+    if (!_rainEnabled && !(_weatherOn && (_chanceRain > 0 || (_chanceSnow == 0 && _chanceLightning > 0)))) {
+        return false;
+    }
+    return !isLeaderInWeatherlessRoom();
+}
+
+void Area::syncRainSceneState() {
+    const bool active = isRainActive();
+    if (active != _sceneRainActive) {
+        _sceneRainActive = active;
+        _services.scene.graphs.get(_sceneName).setRainActive(active);
+    }
+}
+
 // The weather follows the first chance the area has of rain, then snow, then
 // lightning, which brings rain. Its timers count seconds of play, whatever the
 // frame rate: the time left over when one runs out counts toward the next.
 void Area::updateWeather(float dt) {
     static constexpr float kWeatherRollSeconds = 300.0f;
     if (!_game.isTSL()) {
+        syncRainSceneState();
         return;
     }
     _weatherTimer -= dt;
@@ -865,11 +898,11 @@ void Area::updateWeather(float dt) {
         // A stall longer than a whole period rolls once, not once for each.
         _weatherTimer = _weatherTimer + kWeatherRollSeconds > 0.0f ? _weatherTimer + kWeatherRollSeconds : kWeatherRollSeconds;
     }
+    syncRainSceneState();
     if (!_weatherOn || _chanceLightning == 0) {
         return;
     }
-    auto leader = _game.party().getLeader();
-    if (leader && leader->room() && _weatherlessRooms.count(leader->room()->name()) != 0) {
+    if (isLeaderInWeatherlessRoom()) {
         return;
     }
     _lightningDelay -= dt;

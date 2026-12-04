@@ -28,4 +28,5 @@ layout(std140) uniform ScreenEffect {
     float uVideoScanNoiseEnabled;
     float uVelocityDebugGain;
     float uExposure;
+    float uAutoExposureEnabled;
 };

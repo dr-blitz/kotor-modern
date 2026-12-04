@@ -58,6 +58,7 @@ struct UniformsFeatureFlags {
     static constexpr int maintexarray = 1 << 17;
     static constexpr int skintone = 1 << 18;
     static constexpr int relief = 1 << 19;
+    static constexpr int modernhdr = 1 << 20;
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -141,6 +142,7 @@ struct LocalUniforms {
     float billboardSize;
     float shellOffset;
     int mainTexFrame; /**< the frame of a main texture that cycles through frames */
+    alignas(16) glm::vec4 materialOverride; /**< (roughness, metallic, emissive, unused); <0 keeps inferred */
 
     LocalUniforms() {
         reset();
@@ -163,6 +165,7 @@ struct LocalUniforms {
         billboardSize = 1.0f;
         shellOffset = 0.0f;
         mainTexFrame = 0;
+        materialOverride = glm::vec4(-1.0f, -1.0f, -1.0f, 0.0f);
     }
 };
 
@@ -240,6 +243,7 @@ struct ScreenEffectUniforms {
     float videoScanNoiseEnabled {0.0f};
     float velocityDebugGain {0.0f};
     float exposure {0.0f};
+    float autoExposureEnabled {0.0f};
 };
 
 class Context;

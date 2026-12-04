@@ -18,6 +18,7 @@
 #pragma once
 
 #include "../context.h"
+#include "../materialoverrides.h"
 #include "../meshregistry.h"
 #include "../pbrtextures.h"
 #include "../shaderregistry.h"
@@ -49,6 +50,7 @@ public:
     Statistic &statistic() { return *_statistic; }
     TextureRegistry &textureRegistry() { return *_textureRegistry; }
     Uniforms &uniforms() { return *_uniforms; }
+    MaterialOverrides &materialOverrides() { return *_materialOverrides; }
 
     GraphicsServices &services() { return *_services; }
 
@@ -62,6 +64,7 @@ private:
     std::unique_ptr<Statistic> _statistic;
     std::unique_ptr<TextureRegistry> _textureRegistry;
     std::unique_ptr<Uniforms> _uniforms;
+    std::unique_ptr<MaterialOverrides> _materialOverrides;
 
     std::unique_ptr<GraphicsServices> _services;
 };

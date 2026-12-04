@@ -22,6 +22,7 @@
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/framebuffer.h"
+#include "reone/graphics/materialoverrides.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
 #include "reone/graphics/shaderregistry.h"
@@ -164,6 +165,7 @@ public:
         _statistic = std::make_unique<MockStatistic>();
         _textureRegistry = std::make_unique<MockTextureRegistry>();
         _uniforms = std::make_unique<MockUniforms>();
+        _materialOverrides = std::make_unique<MaterialOverrides>();
 
         _services = std::make_unique<GraphicsServices>(
             *_context,
@@ -172,7 +174,8 @@ public:
             *_shaderRegistry,
             *_statistic,
             *_textureRegistry,
-            *_uniforms);
+            *_uniforms,
+            *_materialOverrides);
     }
 
     MockContext &context() {
@@ -199,6 +202,7 @@ private:
     std::unique_ptr<MockStatistic> _statistic;
     std::unique_ptr<MockTextureRegistry> _textureRegistry;
     std::unique_ptr<MockUniforms> _uniforms;
+    std::unique_ptr<MaterialOverrides> _materialOverrides;
 
     std::unique_ptr<GraphicsServices> _services;
 };

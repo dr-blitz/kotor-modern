@@ -78,7 +78,8 @@ public:
                       graphics::ShaderRegistry &shaderRegistry,
                       graphics::IStatistic &statistic,
                       graphics::TextureRegistry &textureRegistry,
-                      graphics::Uniforms &uniforms) :
+                      graphics::Uniforms &uniforms,
+                      const graphics::MaterialOverrides *materialOverrides = nullptr) :
         RenderPipelineBase(
             std::move(targetSize),
             options,
@@ -88,10 +89,12 @@ public:
             statistic,
             textureRegistry,
             uniforms),
-        _pbrTextures(pbrTextures) {
+        _pbrTextures(pbrTextures),
+        _materialOverrides(materialOverrides) {
     }
 
     void init() override;
+    void invalidateHistory() override;
 
     graphics::Texture &render(const FrameEffects &effects) override;
 
@@ -114,6 +117,10 @@ private:
         std::shared_ptr<graphics::Texture> cbGI;
         std::shared_ptr<graphics::Texture> cbGIBlur;
         std::shared_ptr<graphics::Texture> cbGIHistory;
+        std::shared_ptr<graphics::Texture> cbLuminance;
+        std::shared_ptr<graphics::Texture> cbAutoExposure;
+        std::shared_ptr<graphics::Texture> cbAutoExposureHistory;
+        std::shared_ptr<graphics::Texture> cbTaaHistory;
         std::shared_ptr<graphics::Texture> cbPing;
         std::shared_ptr<graphics::Texture> cbPingHalf;
         std::shared_ptr<graphics::Texture> cbPong;
@@ -138,6 +145,10 @@ private:
         std::shared_ptr<graphics::Framebuffer> fbGI;
         std::shared_ptr<graphics::Framebuffer> fbGIBlur;
         std::shared_ptr<graphics::Framebuffer> fbGIHistory;
+        std::shared_ptr<graphics::Framebuffer> fbLuminance;
+        std::shared_ptr<graphics::Framebuffer> fbAutoExposure;
+        std::shared_ptr<graphics::Framebuffer> fbAutoExposureHistory;
+        std::shared_ptr<graphics::Framebuffer> fbTaaHistory;
         std::shared_ptr<graphics::Framebuffer> fbPing;
         std::shared_ptr<graphics::Framebuffer> fbPingHalf;
         std::shared_ptr<graphics::Framebuffer> fbPong;
@@ -146,6 +157,7 @@ private:
     };
 
     graphics::PBRTextures &_pbrTextures;
+    const graphics::MaterialOverrides *_materialOverrides {nullptr};
 
     RenderTargets _targets;
 
@@ -154,6 +166,16 @@ private:
 
     /** The history copy holds the previous frame's lit opaque colour. */
     bool _giHistoryValid {false};
+    /** Seeded after the first auto-exposure pass so frame 0 snaps without lag. */
+    bool _exposureHistoryValid {false};
+    /** Previous resolved HDR frame and camera pose for TAA reprojection and cut detection. */
+    bool _taaHistoryValid {false};
+    bool _hasPrevCamera {false};
+    bool _hasCurrCamera {false};
+    glm::vec3 _prevCameraPos {0.0f};
+    glm::vec3 _prevCameraForward {0.0f, 0.0f, -1.0f};
+    glm::vec3 _currCameraPos {0.0f};
+    glm::vec3 _currCameraForward {0.0f, 0.0f, -1.0f};
 
     void initRenderTargets();
     void initSSAOSamples();
@@ -164,6 +186,7 @@ private:
     void renderSSGI();
     bool giActive() const;
     void applyDLAA(graphics::Dlaa &dlaa);
+    void applyTAA();
     void drawVelocity(graphics::Framebuffer &dst, float debugGain);
     void applyBloom(graphics::Texture &scene, graphics::Framebuffer &destination, float threshold, float intensity);
     void applyAdaptiveSharpen(graphics::Texture &scene, graphics::Framebuffer &destination);
@@ -172,6 +195,7 @@ private:
 
     void combineOpaqueGeometry(const glm::vec3 &clearColor);
     void blendTransparentGeometry();
+    void computeAutoExposure(float deltaTime);
     void toneMap();
 
     void beginDirLightShadowsPass();

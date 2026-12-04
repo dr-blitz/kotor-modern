@@ -3832,7 +3832,14 @@ void Game::renderScene() {
     // pixels themselves at full resolution.
     const auto &graphics = _options.graphics;
     const glm::ivec4 &viewport = _services.graphics.context.viewport();
-    const glm::ivec2 size = graphics.worldFullResolution ? glm::ivec2(viewport[2], viewport[3]) : glm::ivec2(graphics.width, graphics.height);
+    glm::ivec2 size = graphics.worldFullResolution ? glm::ivec2(viewport[2], viewport[3]) : glm::ivec2(graphics.width, graphics.height);
+    if (graphics.pbr && graphics.lighting == 1) {
+        const float scale = graphics::clampRenderScale(graphics.renderScale);
+        if (scale > 1.0f) {
+            size.x = std::max(1, static_cast<int>(std::lround(static_cast<float>(size.x) * scale)));
+            size.y = std::max(1, static_cast<int>(std::lround(static_cast<float>(size.y) * scale)));
+        }
+    }
     auto &output = scene.render(size);
     _lastRenderedSceneOutput = &output;
     _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));

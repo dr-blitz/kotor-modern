@@ -57,8 +57,11 @@ const std::string kBloomIntensityKey {"bloom_intensity"};
 const std::string kSsaoKey {"ssao"};
 const std::string kSsrKey {"ssr"};
 const std::string kSharpenKey {"sharpen"};
+const std::string kTaaKey {"taa"};
 const std::string kDlaaKey {"dlaa"};
 const std::string kLightingKey {"lighting"};
+const std::string kRenderScaleKey {"render_scale"};
+const std::string kAutoExposureKey {"auto_exposure"};
 const std::string kExposureKey {"exposure"};
 const std::string kBakedLightStrengthKey {"bakedlightstrength"};
 const std::string kMaterialDetailKey {"materialdetail"};
@@ -593,6 +596,7 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kParticlesKey, options.particles ? 1 : 0},
                                      {kFXAAKey, options.fxaa ? 1 : 0},
                                      {kSharpenKey, options.sharpen ? 1 : 0},
+                                     {kTaaKey, options.taa ? 1 : 0},
                                      {kDlaaKey, options.dlaa ? 1 : 0},
                                      {kPbrKey, options.pbr ? 1 : 0},
                                      {kBloomKey, options.bloom ? 1 : 0},
@@ -601,6 +605,8 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kSsaoKey, options.ssao ? 1 : 0},
                                      {kSsrKey, options.ssr ? 1 : 0},
                                      {kLightingKey, options.lighting},
+                                     {kRenderScaleKey, graphics::clampRenderScale(options.renderScale)},
+                                     {kAutoExposureKey, options.autoExposure ? 1 : 0},
                                      {kExposureKey, options.exposure},
                                      {kBakedLightStrengthKey, options.bakedLightStrength},
                                      {kMaterialDetailKey, options.materialDetail},

@@ -22,6 +22,9 @@ out vec2 fragUV2;
 out mat3 fragTBN;
 out vec4 fragClip;
 out vec4 fragPrevClip;
+#ifdef R_LIGHTING_MODERN
+out float fragSaberTrail;
+#endif
 
 // A blended mesh's depth, written before the mesh is blended, must match
 // the depth it is blended at.
@@ -77,6 +80,9 @@ void main() {
     }
 
     fragPosWorld = uModel * fragPos;
+#ifdef R_LIGHTING_MODERN
+    fragSaberTrail = 0.0;
+#endif
 
     if (isFeatureEnabled(FEATURE_SABER)) {
         // Each side of the blade is a strip of rows of four along its core,
@@ -87,7 +93,12 @@ void main() {
         if (gl_VertexID < 88) {
             trail = -trail;
         }
-        fragPosWorld = mix(fragPosWorld, uSaberTrailEnd * fragPos, trail);
+        vec4 trailPosWorld = uSaberTrailEnd * fragPos;
+#ifdef R_LIGHTING_MODERN
+        float swingDist = length(trailPosWorld.xyz - fragPosWorld.xyz);
+        fragSaberTrail = abs(trail) * smoothstep(0.01, 0.08, swingDist);
+#endif
+        fragPosWorld = mix(fragPosWorld, trailPosWorld, trail);
     }
 
     mat3 normalMatrix = transpose(mat3(uModelInv));

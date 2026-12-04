@@ -96,12 +96,13 @@ param(
     [switch]$SkipReport
 )
 $ErrorActionPreference = 'Stop'
+$script:ExplicitProfiles = $PSBoundParameters.ContainsKey('Profiles')
 . (Join-Path $PSScriptRoot 'steam-libraries.ps1')
 
 # The showcase look as flag/value pairs, in command-line order. The A/B profiles are generated from it.
 $showcaseFlags = [ordered]@{
-    '--pbr' = '1'; '--lighting' = '1'; '--exposure' = '0.2'; '--ssao' = '1'; '--ssr' = '0'; '--bloom' = '1'
-    '--fxaa' = '1'; '--sharpen' = '1'; '--shadowres' = '2'; '--shadowsoftness' = '1.5'; '--ssgi' = '1.5'
+    '--pbr' = '1'; '--lighting' = '1'; '--exposure' = '0.2'; '--auto-exposure' = '0'; '--ssao' = '1'; '--ssr' = '0'; '--bloom' = '1'
+    '--fxaa' = '1'; '--taa' = '0'; '--sharpen' = '1'; '--shadowres' = '2'; '--shadowsoftness' = '1.5'; '--ssgi' = '1.5'
     '--contactshadows' = '1'; '--materialdetail' = '1.3'; '--parallax' = '1'; '--subsurface' = '0.8'; '--saberlight' = '1.25'
 }
 # Profile name -> the flags that differ from showcase.
@@ -112,6 +113,8 @@ $featureOff = [ordered]@{
     'showcase-nosss'        = @{ '--subsurface' = '0' }
     'showcase-noparallax'   = @{ '--parallax' = '0'; '--materialdetail' = '0' }
     'showcase-nosaber'      = @{ '--saberlight' = '0' }
+    'showcase-taa'          = [ordered]@{ '--fxaa' = '0'; '--taa' = '1'; '--auto-exposure' = '1' }
+    'showcase-high'         = [ordered]@{ '--fxaa' = '0'; '--taa' = '1'; '--auto-exposure' = '1'; '--render-scale' = '1.5' }
 }
 $profileFlags = [ordered]@{ 'classic' = @('--pbr', '0', '--lighting', '0') }
 foreach ($name in @('showcase') + @($featureOff.Keys)) {
@@ -578,9 +581,9 @@ function Invoke-Suite {
     Write-Host ("Run:    {0}" -f $runRoot)
     Write-Host ("Matrix: {0} scene(s) x {1} profile(s) at {2}x{3}" -f $sceneFiles.Count, $Profiles.Count, $Width, $Height)
 
-    # A scene runs classic, showcase and the A/B profiles it names; -Profiles narrows that further.
+    # A scene runs classic, showcase and the A/B profiles it names; explicit -Profiles runs across all selected scenes.
     function Test-RunWanted($Profile, $Scene) {
-        ($Profile -eq 'classic' -or $Profile -eq 'showcase' -or $sceneInfo[$Scene.BaseName].compare -contains $Profile)
+        ($script:ExplicitProfiles -or $Profile -eq 'classic' -or $Profile -eq 'showcase' -or $sceneInfo[$Scene.BaseName].compare -contains $Profile)
     }
     foreach ($profile in $Profiles) {
         foreach ($scene in $sceneFiles) {

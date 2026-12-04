@@ -420,6 +420,20 @@ void ModernPanel::drawDisplayTab(Game &game) {
 void ModernPanel::drawGraphicsTab(Game &game) {
     graphics::GraphicsOptions &options = game.options().graphics;
 
+    ImGui::TextUnformatted("Quality preset:");
+    ImGui::SameLine();
+    if (ImGui::Button("Low")) {
+        graphics::applyQualityPreset(options, graphics::QualityPreset::Low);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Medium")) {
+        graphics::applyQualityPreset(options, graphics::QualityPreset::Medium);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("High")) {
+        graphics::applyQualityPreset(options, graphics::QualityPreset::High);
+    }
+    ImGui::Separator();
     ImGui::Checkbox("Shadows", &options.shadows);
     ImGui::Checkbox("Soft shadows", &options.softShadows);
     ImGui::Checkbox("Grass", &options.grass);
@@ -439,6 +453,17 @@ void ModernPanel::drawGraphicsTab(Game &game) {
     }
     ImGui::Checkbox("FXAA", &options.fxaa);
     ImGui::Checkbox("Sharpen", &options.sharpen);
+    const bool modernLighting = options.lighting == 1;
+    ImGui::BeginDisabled(!modernLighting);
+    ImGui::Checkbox("TAA", &options.taa);
+    ImGui::EndDisabled();
+    if (!modernLighting) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("needs modern lighting");
+    } else {
+        ImGui::SameLine();
+        ImGui::TextDisabled("temporal anti-aliasing; replaces FXAA");
+    }
     // DLAA runs on the linear HDR frame, so it needs modern lighting; the check starts the bridge once.
     auto &dlaa = graphics::Dlaa::instance();
     const char *dlaaReason = options.lighting != 1 ? "needs modern lighting" : (dlaa.available() ? nullptr : dlaa.unavailableReason().c_str());
@@ -457,13 +482,18 @@ void ModernPanel::drawGraphicsTab(Game &game) {
     ImGui::Separator();
     // Modern lighting: the lightmap becomes irradiance, the frame stays linear
     // HDR until tone mapping, and the extra passes below only run in this mode.
-    bool modernLighting = options.lighting == 1;
-    if (ImGui::Checkbox("Modern lighting (HDR)", &modernLighting)) {
-        options.lighting = modernLighting ? 1 : 0;
+    bool modernLightingEdit = options.lighting == 1;
+    if (ImGui::Checkbox("Modern lighting (HDR)", &modernLightingEdit)) {
+        options.lighting = modernLightingEdit ? 1 : 0;
     }
     ImGui::SameLine();
     ImGui::TextDisabled("off is Classic; the pipeline rebuilds this frame");
-    ImGui::BeginDisabled(!modernLighting);
+    ImGui::BeginDisabled(!modernLightingEdit);
+    float renderScale = options.renderScale;
+    if (ImGui::SliderFloat("Render scale", &renderScale, 1.0f, 2.0f, "%.2fx")) {
+        options.renderScale = graphics::clampRenderScale(renderScale);
+    }
+    ImGui::Checkbox("Auto Exposure", &options.autoExposure);
     float exposure = options.exposure;
     if (ImGui::SliderFloat("Exposure (EV)", &exposure, -8.0f, 8.0f, "%.2f")) {
         options.exposure = std::clamp(exposure, -8.0f, 8.0f);

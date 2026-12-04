@@ -17,6 +17,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <limits>
 
 #include "reone/graphics/tonemap.h"
 
@@ -55,4 +56,42 @@ TEST(Tonemap, middle_grey_stays_near_middle_grey) {
 
 TEST(Tonemap, negative_radiance_is_black) {
     EXPECT_EQ(0.0f, tonemap(glm::vec3(-1.0f), 0.0f).r);
+}
+
+TEST(Tonemap, auto_exposure_neutral_luminance_returns_zero_ev) {
+    EXPECT_NEAR(0.0f, computeClampedAutoExposureEv(0.18f, 0.5f, 0.0f), 1e-5f);
+    EXPECT_NEAR(0.25f, computeClampedAutoExposureEv(0.18f, 0.0f, 0.0f, -0.8f, 1.2f, 0.18f, 2.0f, 0.25f), 1e-5f);
+}
+
+TEST(Tonemap, auto_exposure_clamps_to_ev_bounds) {
+    EXPECT_FLOAT_EQ(-0.8f, computeClampedAutoExposureEv(100.0f, 0.0f, 0.0f));
+    EXPECT_FLOAT_EQ(1.2f, computeClampedAutoExposureEv(0.001f, 0.0f, 0.0f));
+    EXPECT_FLOAT_EQ(1.2f, computeClampedAutoExposureEv(0.0f, 0.0f, 0.0f));
+    EXPECT_FLOAT_EQ(1.2f, computeClampedAutoExposureEv(-2.0f, 0.0f, 0.0f));
+}
+
+TEST(Tonemap, auto_exposure_adapts_exponentially_over_positive_delta_time) {
+    const float dt = 0.5f;
+    const float speed = 2.0f;
+    const float alpha = 1.0f - std::exp(-dt * speed);
+
+    const float darkAdapted = computeClampedAutoExposureEv(0.01f, 0.0f, dt, -0.8f, 1.2f, 0.18f, speed);
+    EXPECT_NEAR(1.2f * alpha, darkAdapted, 1e-5f);
+
+    const float brightAdapted = computeClampedAutoExposureEv(10.0f, 0.0f, dt, -0.8f, 1.2f, 0.18f, speed);
+    EXPECT_NEAR(-0.8f * alpha, brightAdapted, 1e-5f);
+}
+
+TEST(Tonemap, auto_exposure_handles_non_finite_inputs_safely) {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    EXPECT_FLOAT_EQ(0.3f, computeClampedAutoExposureEv(nan, 0.3f, 0.016f));
+    EXPECT_FLOAT_EQ(0.3f, computeClampedAutoExposureEv(inf, 0.3f, 0.016f));
+    EXPECT_FLOAT_EQ(0.0f, computeClampedAutoExposureEv(nan, nan, 0.016f));
+
+    const float fromNanPrev = computeClampedAutoExposureEv(0.01f, nan, 0.016f);
+    EXPECT_TRUE(std::isfinite(fromNanPrev));
+    EXPECT_GE(fromNanPrev, -0.8f);
+    EXPECT_LE(fromNanPrev, 1.2f);
 }

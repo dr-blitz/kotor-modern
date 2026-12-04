@@ -28,6 +28,7 @@ void GraphicsModule::init() {
     _shaderRegistry = std::make_unique<ShaderRegistry>();
     _textureRegistry = std::make_unique<TextureRegistry>();
     _uniforms = std::make_unique<Uniforms>(*_context);
+    _materialOverrides = std::make_unique<MaterialOverrides>();
     _pbrTextures = std::make_unique<PBRTextures>(
         *_context,
         *_meshRegistry,
@@ -42,7 +43,8 @@ void GraphicsModule::init() {
         *_shaderRegistry,
         *_statistic,
         *_textureRegistry,
-        *_uniforms);
+        *_uniforms,
+        *_materialOverrides);
 
     _context->init();
     _meshRegistry->init();
@@ -54,6 +56,7 @@ void GraphicsModule::deinit() {
     _services.reset();
 
     _pbrTextures.reset();
+    _materialOverrides.reset();
     _uniforms.reset();
     _meshRegistry.reset();
     _textureRegistry.reset();

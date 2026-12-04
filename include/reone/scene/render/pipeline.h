@@ -42,6 +42,7 @@ namespace graphics {
 class IStatistic;
 
 class Context;
+class MaterialOverrides;
 class MeshRegistry;
 class PBRTextures;
 class ShaderRegistry;
@@ -88,6 +89,10 @@ struct FrameEffects {
     std::optional<VideoEffect> videoEffect;
     /** The colour the frame shows where no geometry is drawn: the scene's fog colour. */
     glm::vec3 clearColor {0.0f};
+    /** Elapsed time in seconds for frame-rate-independent effects (auto-exposure adaptation). */
+    float deltaTime {0.0f};
+    /** Armed for the frame when SceneGraph applies TAA sub-pixel jitter. */
+    bool taa {false};
 };
 
 class IRenderPipeline {
@@ -97,6 +102,7 @@ public:
     virtual void init() = 0;
 
     virtual void reset() = 0;
+    virtual void invalidateHistory() {}
     virtual void inRenderPass(RenderPassName name, std::function<void(IRenderPass &)> block) = 0;
 
     /** Renders the frame and lays \p effects over it. */
@@ -205,7 +211,8 @@ public:
                           graphics::ShaderRegistry &shaderRegistry,
                           graphics::IStatistic &statistic,
                           graphics::TextureRegistry &textureRegistry,
-                          graphics::Uniforms &uniforms) :
+                          graphics::Uniforms &uniforms,
+                          const graphics::MaterialOverrides *materialOverrides = nullptr) :
         _options(options),
         _context(context),
         _meshRegistry(meshRegistry),
@@ -213,7 +220,8 @@ public:
         _shaderRegistry(shaderRegistry),
         _statistic(statistic),
         _textureRegistry(textureRegistry),
-        _uniforms(uniforms) {
+        _uniforms(uniforms),
+        _materialOverrides(materialOverrides) {
     }
 
     std::unique_ptr<IRenderPipeline> create(RendererType type, glm::ivec2 targetSize) override;
@@ -227,6 +235,7 @@ private:
     graphics::IStatistic &_statistic;
     graphics::TextureRegistry &_textureRegistry;
     graphics::Uniforms &_uniforms;
+    const graphics::MaterialOverrides *_materialOverrides {nullptr};
 };
 
 } // namespace scene

@@ -28,6 +28,7 @@ class IShaderRegistry;
 class IStatistic;
 class ITextureRegistry;
 class IUniforms;
+class MaterialOverrides;
 
 struct GraphicsServices {
     IContext &context;
@@ -37,6 +38,7 @@ struct GraphicsServices {
     IStatistic &statistic;
     ITextureRegistry &textureRegistry;
     IUniforms &uniforms;
+    MaterialOverrides &materialOverrides;
 
     GraphicsServices(
         IContext &context,
@@ -45,14 +47,16 @@ struct GraphicsServices {
         IShaderRegistry &shaderRegistry,
         IStatistic &statistic,
         ITextureRegistry &textureRegistry,
-        IUniforms &uniforms) :
+        IUniforms &uniforms,
+        MaterialOverrides &materialOverrides) :
         context(context),
         meshRegistry(meshRegistry),
         pbrTextures(pbrTextures),
         shaderRegistry(shaderRegistry),
         statistic(statistic),
         textureRegistry(textureRegistry),
-        uniforms(uniforms) {
+        uniforms(uniforms),
+        materialOverrides(materialOverrides) {
     }
 };
 

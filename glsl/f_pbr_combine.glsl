@@ -91,9 +91,10 @@ void main() {
 #endif
     int selfIllumAlpha = int(round(selfIllumSample.a * 255.0));
 #ifdef R_LIGHTING_MODERN
-    // The self illumination alpha carries the env map layer in its low 7 bits and the skin flag in bit 7.
+    // The self illumination alpha carries the env map layer in its low 6 bits, emissive override in bit 6, and skin flag in bit 7.
     bool skin = (selfIllumAlpha & 128) != 0;
-    int envMapDerivedLayer = selfIllumAlpha & 127;
+    bool emissiveOverride = (selfIllumAlpha & 64) != 0;
+    int envMapDerivedLayer = selfIllumAlpha & 63;
 #else
     int envMapDerivedLayer = selfIllumAlpha;
 #endif
@@ -165,23 +166,39 @@ void main() {
             k *= (1.0 / 8.0);
 
             for (int i = 0; i < uNumLights; ++i) {
-                vec3 fragToLight = uLights[i].position.xyz - fragPosWorld;
-                float lightDist = length(fragToLight);
-                if (lightDist > uLights[i].radius * uLights[i].radius) {
+#ifdef R_LIGHTING_MODERN
+                // Dynamic-only lights do not affect lightmapped room surfaces.
+                if (lightmapped && uLights[i].dynamicType == LIGHT_DYNAMIC_TYPE_DYNAMIC_ONLY) {
                     continue;
                 }
-                float attenuation = lightAttenuationQuadratic(uLights[i], lightDist);
+                // Static lights (dynamicType == 0) are already baked into the room lightmap, so suppress
+                // their diffuse/ambient contribution on lightmapped surfaces while retaining specular directS.
+                // Dynamic lights (LIGHT_DYNAMIC_TYPE_ALL, or any light on non-lightmapped surfaces) give full diffuse + specular.
+                bool bakedStaticLight = lightmapped && (uLights[i].dynamicType == 0);
+#endif
+                vec3 fragToLight = uLights[i].position.xyz - fragPosWorld;
+                float lightDist = length(fragToLight);
+                if (lightDist > uLights[i].radius) {
+                    continue;
+                }
+                float attenuation = lightAttenuationModern(uLights[i], lightDist);
                 vec3 radiance = uLights[i].multiplier * attenuation * gammaToLinear(uLights[i].color.rgb);
                 if (uLights[i].ambientOnly) {
+#ifdef R_LIGHTING_MODERN
+                    if (!bakedStaticLight) {
+                        irradiance += radiance;
+                    }
+#else
                     irradiance += radiance;
+#endif
                 } else {
-                    vec3 L = normalize(fragToLight);
+                    vec3 L = fragToLight / max(1e-4, lightDist);
                     vec3 H = normalize(V + L);
 
                     float NdotL = max(0.0, dot(normal, L));
                     float NdotH = max(0.0, dot(normal, H));
 #ifdef R_LIGHTING_MODERN
-                    if (uContactShadows > 0.0 && contactBudget > 0 && NdotL > 0.05 && rgbToLuma(radiance) * NdotL > 0.02) {
+                    if (!bakedStaticLight && uContactShadows > 0.0 && contactBudget > 0 && NdotL > 0.05 && rgbToLuma(radiance) * NdotL > 0.02) {
                         --contactBudget;
                         radiance *= 1.0 - contactShadow(eyePos + eyeNormal * 0.03, mat3(uView) * L, lightDist, sGBufDepth);
                     }
@@ -197,13 +214,15 @@ void main() {
                     kD *= 1.0 - metallic;
 
 #ifdef R_LIGHTING_MODERN
-                    // Skin: the cosine wraps past the terminator and the wrapped part is tinted warm, standing in
-                    // for light scattered under the surface. Zero subsurface leaves plain NdotL.
-                    // Mirrors wrapLight() in graphics/surfacedetail.h.
-                    float wrap = 0.5 * uSubsurface;
-                    float wrapped = skin ? clamp((dot(normal, L) + wrap) / (1.0 + wrap), 0.0, 1.0) : NdotL;
-                    vec3 diffuseTerm = NdotL + (wrapped - NdotL) * vec3(1.0, 0.35, 0.2);
-                    directD += kD / PI * radiance * diffuseTerm;
+                    if (!bakedStaticLight) {
+                        // Skin: the cosine wraps past the terminator and the wrapped part is tinted warm, standing in
+                        // for light scattered under the surface. Zero subsurface leaves plain NdotL.
+                        // Mirrors wrapLight() in graphics/surfacedetail.h.
+                        float wrap = 0.5 * uSubsurface;
+                        float wrapped = skin ? clamp((dot(normal, L) + wrap) / (1.0 + wrap), 0.0, 1.0) : NdotL;
+                        vec3 diffuseTerm = NdotL + (wrapped - NdotL) * vec3(1.0, 0.35, 0.2);
+                        directD += kD / PI * radiance * diffuseTerm;
+                    }
 #else
                     directD += kD / PI * radiance * NdotL;
 #endif
@@ -229,11 +248,14 @@ void main() {
 
 #ifdef R_LIGHTING_MODERN
     // Linear HDR radiance; the tone-mapping pass encodes it. Fog is blended in linear space too.
-    vec3 diffuseLight = ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission);
+    vec3 diffuseLight = ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + (emissiveOverride ? vec3(0.0) : emission));
     // Surfaces without a lightmap (characters, the menus' model previews) are lit by an ambient authored for the
     // classic clamp; unclamped, ambient plus key light washes them out. Baked light keeps its HDR range.
     if (!lightmapped) {
         diffuseLight = min(diffuseLight, vec3(1.0));
+    }
+    if (emissiveOverride) {
+        diffuseLight += emission;
     }
     vec3 color = diffuseLight * albedo;
     if (uForceSight != 0) {

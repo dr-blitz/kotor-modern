@@ -1,6 +1,7 @@
 #include "u_globals.glsl"
 #include "u_locals.glsl"
 
+#include "i_gamma.glsl"
 #include "i_gbuf.glsl"
 #include "i_hash.glsl"
 #include "i_hashedalpha.glsl"
@@ -167,6 +168,12 @@ void main() {
     if (!isFeatureEnabled(FEATURE_RELIEF)) {
         material = vec2(clamp(mainTexSample.a, 0.2, 1.0), 0.0);
     }
+    if (uMaterialOverride.x >= 0.0) {
+        material.x = clamp(uMaterialOverride.x, 0.04, 1.0);
+    }
+    if (uMaterialOverride.y >= 0.0) {
+        material.y = clamp(uMaterialOverride.y, 0.0, 1.0);
+    }
     features += packGeometryMetallic(material.y);
 #endif
 
@@ -176,8 +183,14 @@ void main() {
                             ? vec4(texture(sLightmap, fragUV2).rgb, features)
                             : vec4(vec3(1.0), features);
 #ifdef R_LIGHTING_MODERN
-    // Alpha packing: the env map layer (below 16) in the low bits, the skin flag in bit 7.
-    fragSelfIllumColor = vec4(uSelfIllumColor.rgb, float(uEnvMapDerivedLayer + (isFeatureEnabled(FEATURE_SKINTONE) ? 128 : 0)) / 255.0);
+    // Alpha packing: the env map layer (below 16) in the low 6 bits, emissive override flag in bit 6, skin flag in bit 7.
+    bool emissiveOverride = uMaterialOverride.z > 0.0;
+    vec3 selfIllum = uSelfIllumColor.rgb;
+    if (emissiveOverride) {
+        selfIllum = max(selfIllum, linearToGamma(vec3(uMaterialOverride.z)));
+    }
+    int selfIllumFlags = (emissiveOverride ? 64 : 0) + (isFeatureEnabled(FEATURE_SKINTONE) ? 128 : 0);
+    fragSelfIllumColor = vec4(selfIllum, float(uEnvMapDerivedLayer + selfIllumFlags) / 255.0);
 #else
     fragSelfIllumColor = vec4(uSelfIllumColor.rgb, uEnvMapDerivedLayer / 255.0);
 #endif

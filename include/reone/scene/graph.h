@@ -294,6 +294,7 @@ public:
     virtual void setRenderAABB(bool render) = 0;
     virtual void setRenderWalkmeshes(bool render) = 0;
     virtual void setRenderTriggers(bool render) = 0;
+    virtual void setRainActive(bool active) = 0;
 
     // Roots
 
@@ -371,6 +372,7 @@ public:
     void setRenderAABB(bool render) override { _renderAABB = render; }
     void setRenderWalkmeshes(bool render) override { _renderWalkmeshes = render; }
     void setRenderTriggers(bool render) override { _renderTriggers = render; }
+    void setRainActive(bool active) override { _rainActive = active; }
 
     // Roots
 
@@ -525,6 +527,7 @@ private:
     bool _renderPipelineSsao {false};
     bool _renderPipelineSsr {false};
     int _renderPipelineLighting {0};
+    uint32_t _taaFrameIndex {0};
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
     float _textureTime {0.0f};
@@ -534,6 +537,8 @@ private:
     bool _renderAABB {false};
     bool _renderWalkmeshes {false};
     bool _renderTriggers {false};
+    bool _rainActive {false};
+    float _rainTime {0.0f};
 
     std::set<std::shared_ptr<SceneNode>> _nodes;
 
@@ -665,6 +670,7 @@ private:
 
     void prepareOpaqueLeafs();
     void prepareTransparentLeafs();
+    void renderRain(IRenderPass &pass);
 
     void computeLightSpaceMatrices();
 

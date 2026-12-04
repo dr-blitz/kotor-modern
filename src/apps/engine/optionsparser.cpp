@@ -89,8 +89,14 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("ssr", value<bool>()->default_value(options->graphics.ssr), "enable screen-space reflections")                         //
         ("fxaa", value<bool>()->default_value(options->graphics.fxaa), "enable anti-aliasing")                                  //
         ("sharpen", value<bool>()->default_value(options->graphics.sharpen), "enable image sharpening")                         //
+        ("taa", value<bool>()->default_value(options->graphics.taa), "modern lighting temporal anti-aliasing")                  //
         ("dlaa", value<bool>()->default_value(options->graphics.dlaa), "enable DLAA (needs modern lighting, an RTX card and the Streamline DLLs)") //
+        ("quality", value<std::string>()->default_value(""), "quality preset: low, medium or high")                             //
         ("lighting", value<int>()->default_value(options->graphics.lighting), "0 classic, 1 modern: baked light, HDR and tone mapping") //
+        ("render-scale", value<float>()->default_value(options->graphics.renderScale), "modern lighting internal render scale, 1.0 to 2.0") //
+        ("render_scale", value<float>()->default_value(options->graphics.renderScale), "modern lighting internal render scale in configuration") //
+        ("auto-exposure", value<bool>()->default_value(options->graphics.autoExposure), "modern lighting clamped auto-exposure") //
+        ("auto_exposure", value<bool>()->default_value(options->graphics.autoExposure), "modern lighting clamped auto-exposure in configuration") //
         ("exposure", value<float>()->default_value(options->graphics.exposure), "modern lighting exposure in EV")                  //
         ("bakedlightstrength", value<float>()->default_value(options->graphics.bakedLightStrength), "modern lighting lightmap strength") //
         ("materialdetail", value<float>()->default_value(options->graphics.materialDetail), "modern lighting detail normal strength, 0 to 2") //
@@ -230,11 +236,16 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.ssr = vars["ssr"].as<bool>();
     options->graphics.fxaa = vars["fxaa"].as<bool>();
     options->graphics.sharpen = vars["sharpen"].as<bool>();
+    options->graphics.taa = vars["taa"].as<bool>();
     options->graphics.dlaa = vars["dlaa"].as<bool>();
     options->graphics.lighting = vars["lighting"].as<int>();
     if (options->graphics.lighting != 0 && options->graphics.lighting != 1) {
         throw std::invalid_argument("--lighting must be 0 (classic) or 1 (modern)");
     }
+    options->graphics.renderScale = clampRenderScale(
+        !vars["render-scale"].defaulted() ? vars["render-scale"].as<float>() : vars["render_scale"].as<float>());
+    options->graphics.autoExposure =
+        !vars["auto-exposure"].defaulted() ? vars["auto-exposure"].as<bool>() : vars["auto_exposure"].as<bool>();
     options->graphics.exposure = vars["exposure"].as<float>();
     if (!std::isfinite(options->graphics.exposure) || std::abs(options->graphics.exposure) > 8.0f) {
         throw std::invalid_argument("--exposure must be a finite number of EV between -8 and 8");
@@ -281,6 +292,78 @@ std::unique_ptr<Options> OptionsParser::parse() {
         throw std::invalid_argument("--shadowres must be between -1 and 4");
     }
     options->graphics.shadowResolution = 1 << (10 + shadowResolution);
+
+    const std::string qualityText = vars["quality"].as<std::string>();
+    if (!qualityText.empty()) {
+        const auto preset = parseQualityPreset(boost::to_lower_copy(qualityText));
+        if (!preset) {
+            throw std::invalid_argument("--quality must be low, medium or high, not " + qualityText);
+        }
+        applyQualityPreset(options->graphics, *preset);
+        const variables_map &overrides = !commandLineVars["quality"].defaulted() ? commandLineVars : vars;
+        auto isSet = [&overrides](const char *name) {
+            return overrides.count(name) > 0 && !overrides[name].defaulted();
+        };
+        if (isSet("pbr")) options->graphics.pbr = overrides["pbr"].as<bool>();
+        if (isSet("bloom")) options->graphics.bloom = overrides["bloom"].as<bool>();
+        if (isSet("ssao")) options->graphics.ssao = overrides["ssao"].as<bool>();
+        if (isSet("ssr")) options->graphics.ssr = overrides["ssr"].as<bool>();
+        if (isSet("fxaa")) options->graphics.fxaa = overrides["fxaa"].as<bool>();
+        if (isSet("sharpen")) options->graphics.sharpen = overrides["sharpen"].as<bool>();
+        if (isSet("taa")) options->graphics.taa = overrides["taa"].as<bool>();
+        if (isSet("lighting")) {
+            options->graphics.lighting = overrides["lighting"].as<int>();
+            if (options->graphics.lighting != 0 && options->graphics.lighting != 1) {
+                throw std::invalid_argument("--lighting must be 0 (classic) or 1 (modern)");
+            }
+        }
+        if (isSet("render-scale")) {
+            options->graphics.renderScale = clampRenderScale(overrides["render-scale"].as<float>());
+        } else if (isSet("render_scale")) {
+            options->graphics.renderScale = clampRenderScale(overrides["render_scale"].as<float>());
+        }
+        if (isSet("auto-exposure")) {
+            options->graphics.autoExposure = overrides["auto-exposure"].as<bool>();
+        } else if (isSet("auto_exposure")) {
+            options->graphics.autoExposure = overrides["auto_exposure"].as<bool>();
+        }
+        if (isSet("materialdetail")) {
+            float v = overrides["materialdetail"].as<float>();
+            if (!std::isfinite(v)) throw std::invalid_argument("--materialdetail must be finite");
+            options->graphics.materialDetail = std::clamp(v, 0.0f, 2.0f);
+        }
+        if (isSet("ssgi")) {
+            float v = overrides["ssgi"].as<float>();
+            if (!std::isfinite(v)) throw std::invalid_argument("--ssgi must be finite");
+            options->graphics.ssgi = std::clamp(v, 0.0f, 2.0f);
+        }
+        if (isSet("shadowsoftness")) {
+            float v = overrides["shadowsoftness"].as<float>();
+            if (!std::isfinite(v)) throw std::invalid_argument("--shadowsoftness must be finite");
+            options->graphics.shadowSoftness = std::clamp(v, 0.0f, 4.0f);
+        }
+        if (isSet("contactshadows")) options->graphics.contactShadows = overrides["contactshadows"].as<bool>();
+        if (isSet("saberlight")) {
+            float v = overrides["saberlight"].as<float>();
+            if (!std::isfinite(v)) throw std::invalid_argument("--saberlight must be finite");
+            options->graphics.saberLight = std::clamp(v, 0.0f, 2.0f);
+        }
+        if (isSet("parallax")) {
+            float v = overrides["parallax"].as<float>();
+            if (!std::isfinite(v)) throw std::invalid_argument("--parallax must be finite");
+            options->graphics.parallax = std::clamp(v, 0.0f, 1.0f);
+        }
+        if (isSet("subsurface")) {
+            float v = overrides["subsurface"].as<float>();
+            if (!std::isfinite(v)) throw std::invalid_argument("--subsurface must be finite");
+            options->graphics.subsurface = std::clamp(v, 0.0f, 1.0f);
+        }
+        if (isSet("shadowres")) {
+            const int sr = overrides["shadowres"].as<int>();
+            if (sr < -1 || sr > 4) throw std::invalid_argument("--shadowres must be between -1 and 4");
+            options->graphics.shadowResolution = 1 << (10 + sr);
+        }
+    }
     options->graphics.anisotropicFiltering = vars["anisofilter"].as<int>();
     options->graphics.drawDistance = static_cast<float>(vars["drawdist"].as<int>());
     options->graphics.guiScale = positiveFiniteScale(vars, "guiscale");

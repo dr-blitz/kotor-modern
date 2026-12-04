@@ -37,10 +37,20 @@ enum class WindowMode {
     Fullscreen = 2  /**< Takes the display mode nearest the size and refresh rate. */
 };
 
+enum class QualityPreset {
+    Custom = 0,
+    Low,
+    Medium,
+    High
+};
+
 constexpr int kMinFov = 40;
 constexpr int kMaxFov = 120;
 constexpr float kDefaultBloomThreshold = 0.8f;
 constexpr float kDefaultBloomIntensity = 0.25f;
+constexpr float kMinRenderScale = 1.0f;
+constexpr float kMaxRenderScale = 2.0f;
+constexpr float kDefaultRenderScale = 1.0f;
 
 inline float clampBloomThreshold(float value) {
     return std::isfinite(value) ? std::clamp(value, 0.0f, 2.0f) : kDefaultBloomThreshold;
@@ -48,6 +58,23 @@ inline float clampBloomThreshold(float value) {
 
 inline float clampBloomIntensity(float value) {
     return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : kDefaultBloomIntensity;
+}
+
+inline float clampRenderScale(float value) {
+    return std::isfinite(value) ? std::clamp(value, kMinRenderScale, kMaxRenderScale) : kDefaultRenderScale;
+}
+
+inline std::optional<QualityPreset> parseQualityPreset(const std::string &text) {
+    if (text == "low") {
+        return QualityPreset::Low;
+    }
+    if (text == "medium") {
+        return QualityPreset::Medium;
+    }
+    if (text == "high") {
+        return QualityPreset::High;
+    }
+    return std::nullopt;
 }
 
 /** A vertical field of view in degrees: 0 keeps the engine's own; else 40 to 120. */
@@ -182,10 +209,16 @@ struct GraphicsOptions {
     bool ssr {false};
     bool fxaa {true};
     bool sharpen {true};
+    /** Modern lighting only: temporal anti-aliasing in linear HDR space; replaces FXAA when active. */
+    bool taa {true};
     /** DLAA through the optional NVIDIA Streamline runtime: needs modern lighting and an RTX card; turns FXAA off while it runs. */
     bool dlaa {false};
     /** 0 classic: the lightmap is a shadow mask and the frame is clamped to LDR; 1 modern: baked light, HDR, tone mapping. */
     int lighting {0};
+    /** Modern lighting only: internal render resolution multiplier in [1.0, 2.0]. */
+    float renderScale {kDefaultRenderScale};
+    /** Modern lighting only: clamped GPU auto-exposure adapting to scene luminance. */
+    bool autoExposure {true};
     /** Modern lighting only: exposure in EV before the tone-mapping curve. */
     float exposure {0.0f};
     /** Modern lighting only: scale of the lightmap as baked irradiance. */
@@ -227,6 +260,74 @@ struct GraphicsOptions {
     /** The kotor-modern panel uses its modern look; off is the plain ImGui theme. */
     bool modernUi {true};
 };
+
+inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {
+    switch (preset) {
+    case QualityPreset::Low:
+        options.pbr = false;
+        options.lighting = 0;
+        options.ssao = false;
+        options.ssr = false;
+        options.taa = false;
+        options.fxaa = true;
+        options.sharpen = true;
+        options.autoExposure = false;
+        options.renderScale = 1.0f;
+        options.bloom = false;
+        options.shadowResolution = 1024;
+        options.ssgi = 0.0f;
+        options.contactShadows = false;
+        options.shadowSoftness = 0.0f;
+        options.materialDetail = 0.0f;
+        options.parallax = 0.0f;
+        options.subsurface = 0.0f;
+        options.saberLight = 0.0f;
+        break;
+    case QualityPreset::Medium:
+        options.pbr = true;
+        options.lighting = 1;
+        options.taa = true;
+        options.fxaa = false;
+        options.autoExposure = true;
+        options.renderScale = 1.0f;
+        options.ssao = true;
+        options.ssr = false;
+        options.bloom = true;
+        options.sharpen = true;
+        options.shadowResolution = 2048;
+        options.shadowSoftness = 1.0f;
+        options.ssgi = 0.0f;
+        options.contactShadows = false;
+        options.materialDetail = 1.0f;
+        options.parallax = 0.5f;
+        options.subsurface = 0.5f;
+        options.saberLight = 1.0f;
+        break;
+    case QualityPreset::High:
+        options.pbr = true;
+        options.lighting = 1;
+        options.taa = true;
+        options.fxaa = false;
+        options.autoExposure = true;
+        options.renderScale = 1.5f;
+        options.ssao = true;
+        options.ssr = false;
+        options.bloom = true;
+        options.sharpen = true;
+        options.shadowResolution = 4096;
+        options.shadowSoftness = 1.5f;
+        options.ssgi = 1.5f;
+        options.contactShadows = true;
+        options.materialDetail = 1.3f;
+        options.parallax = 1.0f;
+        options.subsurface = 0.8f;
+        options.saberLight = 1.25f;
+        break;
+    case QualityPreset::Custom:
+    default:
+        break;
+    }
+}
 
 } // namespace graphics
 

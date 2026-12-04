@@ -129,7 +129,9 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/context.cpp
     ${TESTS_SOURCE_DIR}/graphics/dxtutil.cpp
     ${TESTS_SOURCE_DIR}/graphics/framelimiter.cpp
+    ${TESTS_SOURCE_DIR}/graphics/materialoverrides.cpp
     ${TESTS_SOURCE_DIR}/graphics/options.cpp
+    ${TESTS_SOURCE_DIR}/graphics/taa.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/mdlmdxreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/tgareader.cpp
@@ -269,13 +271,16 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/graphics/options.cpp
         ${TESTS_SOURCE_DIR}/graphics/velocity.cpp
         ${TESTS_SOURCE_DIR}/graphics/jitter.cpp
+        ${TESTS_SOURCE_DIR}/graphics/taa.cpp
         ${TESTS_SOURCE_DIR}/graphics/tonemap.cpp
         ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
         ${TESTS_SOURCE_DIR}/graphics/ssgi.cpp
         ${TESTS_SOURCE_DIR}/graphics/shadow.cpp
         ${TESTS_SOURCE_DIR}/graphics/materialguess.cpp
+        ${TESTS_SOURCE_DIR}/graphics/materialoverrides.cpp
         ${TESTS_SOURCE_DIR}/scene/lightrank.cpp
         ${TESTS_SOURCE_DIR}/scene/dynamiclight.cpp
+        ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
         ${TESTS_SOURCE_DIR}/fixtures/audio.cpp
         ${TESTS_SOURCE_DIR}/fixtures/graphics.cpp
         ${TESTS_SOURCE_DIR}/fixtures/resource.cpp

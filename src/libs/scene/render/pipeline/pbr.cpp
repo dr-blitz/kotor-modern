@@ -22,6 +22,7 @@
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
 #include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/taa.h"
 #include "reone/graphics/textureregistry.h"
 #include "reone/graphics/textureutil.h"
 #include "reone/graphics/uniforms.h"
@@ -44,6 +45,7 @@ static constexpr float kSSRPixelStride = 4.0f;
 static constexpr float kSSRMaxSteps = 64.0f;
 
 static constexpr float kVelocityDebugGain = 50.0f;
+static constexpr int kLuminanceSize = 64;
 
 void PBRRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
@@ -55,6 +57,15 @@ void PBRRenderPipeline::init() {
     }
 
     _inited = true;
+}
+
+void PBRRenderPipeline::invalidateHistory() {
+    _hasPrevViewProjection = false;
+    _giHistoryValid = false;
+    _exposureHistoryValid = false;
+    _taaHistoryValid = false;
+    _hasPrevCamera = false;
+    _hasCurrCamera = false;
 }
 
 void PBRRenderPipeline::initRenderTargets() {
@@ -162,7 +173,7 @@ void PBRRenderPipeline::initRenderTargets() {
         "gbuffer_selfillum",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbGBufSelfIllum->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.cbGBufSelfIllum->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.cbGBufSelfIllum->init();
 
     _targets.cbGBufEyeNormal = std::make_unique<Texture>(
@@ -314,6 +325,59 @@ void PBRRenderPipeline::initRenderTargets() {
         _targets.fbGIHistory->init();
     }
 
+    // Auto-exposure (modern lighting): 64x64 log-luminance mip chain + 1x1 temporal EV history
+
+    if (_options.lighting == 1) {
+        auto lumProps = getTextureProperties(TextureUsage::ColorBuffer);
+        lumProps.minFilter = Texture::Filtering::LinearMipmapLinear;
+        _targets.cbLuminance = std::make_shared<Texture>(
+            "luminance_color",
+            TextureType::TwoDim,
+            lumProps);
+        _targets.cbLuminance->clear(kLuminanceSize, kLuminanceSize, PixelFormat::R16F);
+        _targets.cbLuminance->init();
+
+        _targets.fbLuminance = std::make_shared<Framebuffer>();
+        _targets.fbLuminance->attachColorDepth(_targets.cbLuminance, nullptr);
+        _targets.fbLuminance->init();
+
+        auto exposureProps = getTextureProperties(TextureUsage::ColorBuffer);
+        exposureProps.minFilter = Texture::Filtering::Nearest;
+        exposureProps.magFilter = Texture::Filtering::Nearest;
+        _targets.cbAutoExposure = std::make_shared<Texture>(
+            "auto_exposure",
+            TextureType::TwoDim,
+            exposureProps);
+        _targets.cbAutoExposure->clear(1, 1, PixelFormat::R16F);
+        _targets.cbAutoExposure->init();
+
+        _targets.fbAutoExposure = std::make_shared<Framebuffer>();
+        _targets.fbAutoExposure->attachColorDepth(_targets.cbAutoExposure, nullptr);
+        _targets.fbAutoExposure->init();
+
+        _targets.cbAutoExposureHistory = std::make_shared<Texture>(
+            "auto_exposure_history",
+            TextureType::TwoDim,
+            exposureProps);
+        _targets.cbAutoExposureHistory->clear(1, 1, PixelFormat::R16F);
+        _targets.cbAutoExposureHistory->init();
+
+        _targets.fbAutoExposureHistory = std::make_shared<Framebuffer>();
+        _targets.fbAutoExposureHistory->attachColorDepth(_targets.cbAutoExposureHistory, nullptr);
+        _targets.fbAutoExposureHistory->init();
+
+        _targets.cbTaaHistory = std::make_shared<Texture>(
+            "taa_history_color",
+            TextureType::TwoDim,
+            getTextureProperties(TextureUsage::ColorBuffer));
+        _targets.cbTaaHistory->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
+        _targets.cbTaaHistory->init();
+
+        _targets.fbTaaHistory = std::make_shared<Framebuffer>();
+        _targets.fbTaaHistory->attachColorDepth(_targets.cbTaaHistory, nullptr);
+        _targets.fbTaaHistory->init();
+    }
+
     // Output framebuffer
 
     _targets.cbOutput = std::make_unique<Texture>(
@@ -393,7 +457,8 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
                                _meshRegistry,
                                _pbrTextures,
                                _textureRegistry,
-                               _uniforms};
+                               _uniforms,
+                               _materialOverrides};
 
     auto &dlaa = Dlaa::instance();
     glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
@@ -490,13 +555,26 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
         }
         endTransparentGeometryPass();
         blendTransparentGeometry();
-        // DLAA works on the linear HDR frame, before tone mapping (the DLSS guide's placement); the
-        // world scene's jitter and camera were set when the frame began. FXAA gives way to it.
+        // DLAA or TAA works on the linear HDR frame, before tone mapping; the world scene's
+        // jitter and camera were set when the frame began. FXAA gives way to either.
         const bool dlaaOn = _options.lighting == 1 && dlaa.frameActive(_targetSize);
+        const bool taaOn = _options.lighting == 1 && _options.taa && effects.taa && !dlaaOn;
         if (dlaaOn) {
             applyDLAA(dlaa);
+            _taaHistoryValid = false;
+            _hasPrevCamera = false;
+        } else if (taaOn) {
+            applyTAA();
+        } else {
+            _taaHistoryValid = false;
+            _hasPrevCamera = false;
         }
         if (_options.lighting == 1) {
+            if (_options.autoExposure) {
+                computeAutoExposure(effects.deltaTime);
+            } else {
+                _exposureHistoryValid = false;
+            }
             toneMap();
         }
 
@@ -536,7 +614,7 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             applyBloom(*workingColor, *_targets.fbPing, _options.bloomThreshold, _options.bloomIntensity);
             workingColor = _targets.cbPing.get();
         }
-        if (_options.fxaa && !dlaaOn) {
+        if (_options.fxaa && !taaOn && !dlaaOn) {
             auto target = route.nextTarget();
             applyFXAA(*workingColor, framebufferForTarget(target), _targetSize);
             route.completeEffectPass();
@@ -607,6 +685,9 @@ void PBRRenderPipeline::beginOpaqueGeometryPass() {
             _hasPrevViewProjection = true;
         }
         globals.prevViewProjection = _prevViewProjection;
+        _currCameraPos = glm::vec3(globals.cameraPosition);
+        _currCameraForward = -glm::vec3(globals.view[0][2], globals.view[1][2], globals.view[2][2]);
+        _hasCurrCamera = true;
     });
     _context.bindDrawFramebuffer(*_targets.fbOpaqueGeometry, {0, 1, 2, 3, 4});
     _context.clearColorDepth();
@@ -690,6 +771,34 @@ void PBRRenderPipeline::applyDLAA(Dlaa &dlaa) {
     }
     _context.resetDrawFramebuffer();
     _context.resetReadFramebuffer();
+}
+
+void PBRRenderPipeline::applyTAA() {
+    if (!_targets.cbTaaHistory || !_targets.fbTaaHistory) {
+        return;
+    }
+    const bool historyValid = _taaHistoryValid && _hasPrevCamera && _hasCurrCamera &&
+                              !isCameraCut(_prevCameraPos, _currCameraPos, _prevCameraForward, _currCameraForward);
+    _context.withDepthTestMode(DepthTestMode::None, [this, historyValid]() {
+        auto &taa = _shaderRegistry.get(ShaderProgramId::pbrTaa);
+        _context.useProgram(taa);
+        taa.setUniform("uHistoryValid", historyValid ? 1.0f : 0.0f);
+        _context.bindDrawFramebuffer(*_targets.fbPing, {0});
+        _context.bindTexture(*_targets.cbPong);
+        _context.bindTexture(*_targets.cbVelocity, TextureUnits::velocity);
+        _context.bindTexture(*_targets.cbTaaHistory, TextureUnits::taaHistory);
+        _context.clearColor();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
+    const glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
+    _context.blitFramebuffer(*_targets.fbPing, *_targets.fbPong, screenRect, screenRect);
+    _context.blitFramebuffer(*_targets.fbPing, *_targets.fbTaaHistory, screenRect, screenRect);
+    _taaHistoryValid = true;
+    if (_hasCurrCamera) {
+        _prevCameraPos = _currCameraPos;
+        _prevCameraForward = _currCameraForward;
+        _hasPrevCamera = true;
+    }
 }
 
 void PBRRenderPipeline::drawVelocity(Framebuffer &dst, float debugGain) {
@@ -777,6 +886,9 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
 void PBRRenderPipeline::beginTransparentGeometryPass() {
     _context.bindDrawFramebuffer(*_targets.fbTransparentGeometry, {0, 1});
     _context.clearColor({0.0f, 0.0f, 0.0f, 1.0f});
+    if (_options.lighting == 1) {
+        _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
+    }
     _context.pushBlendMode(BlendMode::OIT_Transparent);
     _context.pushDepthMask(false);
 }
@@ -799,16 +911,53 @@ void PBRRenderPipeline::blendTransparentGeometry() {
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
 }
 
+void PBRRenderPipeline::computeAutoExposure(float deltaTime) {
+    if (!_targets.fbLuminance || !_targets.fbAutoExposure || !_targets.fbAutoExposureHistory) {
+        return;
+    }
+    _context.withDepthTestMode(DepthTestMode::None, [this, deltaTime]() {
+        _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrLogLuminance));
+        _context.bindDrawFramebuffer(*_targets.fbLuminance, {0});
+        _context.bindTexture(*_targets.cbPong);
+        _context.withViewport(glm::ivec4(0, 0, kLuminanceSize, kLuminanceSize), [this]() {
+            _context.clearColor();
+            _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+        });
+
+        _context.bindTexture(*_targets.cbLuminance);
+        _targets.cbLuminance->generateMipmaps();
+
+        auto &adapt = _shaderRegistry.get(ShaderProgramId::pbrAutoExposure);
+        _context.useProgram(adapt);
+        adapt.setUniform("uDeltaTime", _exposureHistoryValid ? std::max(0.0f, deltaTime) : 0.0f);
+        _context.bindDrawFramebuffer(*_targets.fbAutoExposure, {0});
+        _context.bindTexture(*_targets.cbLuminance);
+        _context.bindTexture(*_targets.cbAutoExposureHistory, TextureUnits::autoExposure);
+        _context.withViewport(glm::ivec4(0, 0, 1, 1), [this]() {
+            _context.clearColor();
+            _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+        });
+
+        const glm::ivec4 oneByOne {0, 0, 1, 1};
+        _context.blitFramebuffer(*_targets.fbAutoExposure, *_targets.fbAutoExposureHistory, oneByOne, oneByOne);
+        _exposureHistoryValid = true;
+    });
+}
+
 // Tone mapping is the single point where linear HDR becomes the gamma-encoded
 // LDR image: everything after it (lens flares, FXAA, sharpen, video effects)
 // works on the display image as it does with classic lighting.
 void PBRRenderPipeline::toneMap() {
     _uniforms.setScreenEffect([this](auto &se) {
         se.exposure = _options.exposure;
+        se.autoExposureEnabled = _options.autoExposure && _targets.cbAutoExposure ? 1.0f : 0.0f;
     });
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrTonemap));
     _context.bindDrawFramebuffer(*_targets.fbOutput, {0});
     _context.bindTexture(*_targets.cbPong);
+    if (_options.autoExposure && _targets.cbAutoExposure) {
+        _context.bindTexture(*_targets.cbAutoExposure, TextureUnits::autoExposure);
+    }
     _context.clearColorDepth();
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
 }

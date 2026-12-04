@@ -92,6 +92,7 @@ public:
     MOCK_METHOD(void, setRenderAABB, (bool), (override));
     MOCK_METHOD(void, setRenderWalkmeshes, (bool), (override));
     MOCK_METHOD(void, setRenderTriggers, (bool), (override));
+    MOCK_METHOD(void, setRainActive, (bool), (override));
 
     MOCK_METHOD(std::shared_ptr<CameraSceneNode>, newCamera, (), (override));
     MOCK_METHOD(std::shared_ptr<ModelSceneNode>, newModel, (std::shared_ptr<graphics::Model>, ModelUsage), (override));

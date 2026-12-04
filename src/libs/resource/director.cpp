@@ -17,12 +17,14 @@
 
 #include "reone/resource/director.h"
 
+#include "reone/graphics/materialoverrides.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/types.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/format/gffreader.h"
 #include "reone/resource/format/lytreader.h"
+#include "reone/resource/materialoverrides.h"
 #include "reone/resource/modulediscovery.h"
 #include "reone/resource/modulemount.h"
 #include "reone/resource/modulepolicy.h"
@@ -38,6 +40,10 @@
 
 #include <array>
 #include <system_error>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 using namespace reone::graphics;
 using namespace reone::resource;
@@ -681,6 +687,89 @@ void ResourceDirector::mountMods() {
     }
     if (!ordered.empty()) {
         info("Mounted " + std::to_string(ordered.size()) + " mod(s); highest priority wins a collision");
+    }
+    reloadMaterialOverrides();
+}
+
+namespace {
+
+std::filesystem::path executableDirectory() {
+#ifdef _WIN32
+    wchar_t buffer[2048];
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, static_cast<DWORD>(std::size(buffer)));
+    if (length > 0 && length < std::size(buffer)) {
+        return std::filesystem::path(std::wstring_view(buffer, length)).parent_path();
+    }
+#else
+    std::error_code error;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", error);
+    if (!error && !exe.empty()) {
+        return exe.parent_path();
+    }
+#endif
+    return {};
+}
+
+std::optional<std::filesystem::path> findBaseMaterialsFile() {
+    auto isFile = [](const std::filesystem::path &candidate) {
+        std::error_code error;
+        return !candidate.empty() && std::filesystem::is_regular_file(candidate, error);
+    };
+    const auto exeDir = executableDirectory();
+    if (!exeDir.empty()) {
+        for (const auto &candidate : {exeDir / "modern" / "materials.json", exeDir / "materials.json"}) {
+            if (isFile(candidate)) {
+                return candidate;
+            }
+        }
+        auto ancestor = exeDir;
+        for (int depth = 0; depth < 3; ++depth) {
+            const auto parent = ancestor.parent_path();
+            if (parent.empty() || parent == ancestor) {
+                break;
+            }
+            ancestor = parent;
+            const auto candidate = ancestor / "modern" / "materials.json";
+            if (isFile(candidate)) {
+                return candidate;
+            }
+        }
+    }
+    std::error_code cwdError;
+    const auto cwd = std::filesystem::current_path(cwdError);
+    if (!cwdError && !cwd.empty()) {
+        for (const auto &candidate : {cwd / "modern" / "materials.json", cwd / "materials.json"}) {
+            if (isFile(candidate)) {
+                return candidate;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+void ResourceDirector::reloadMaterialOverrides() {
+    if (!_materialOverrides) {
+        return;
+    }
+    _materialOverrides->clear();
+    if (auto basePath = findBaseMaterialsFile()) {
+        mergeMaterialOverridesFromFile(*_materialOverrides, *basePath);
+    }
+    const auto ordered = modsInMountOrder(_mods);
+    for (const ModEntry *entry : ordered) {
+        const auto modDir = _modsRoot / entry->name;
+        std::error_code error;
+        if (!std::filesystem::is_directory(modDir, error)) {
+            continue;
+        }
+        if (auto modMaterials = findFileIgnoreCase(modDir, "materials.json")) {
+            mergeMaterialOverridesFromFile(*_materialOverrides, *modMaterials);
+        }
+    }
+    if (!_materialOverrides->empty()) {
+        info("Loaded " + std::to_string(_materialOverrides->size()) + " material override(s)");
     }
 }
 

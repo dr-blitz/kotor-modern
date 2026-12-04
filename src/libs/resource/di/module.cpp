@@ -75,7 +75,8 @@ void ResourceModule::init() {
         *_twoDas,
         _modsRoot,
         _modsFile,
-        _odysseyRoots);
+        _odysseyRoots,
+        &_graphics.materialOverrides());
 
     _strings->init(_gamePath);
     loadLiveTalkTables(*_strings, _odysseyRoots);
