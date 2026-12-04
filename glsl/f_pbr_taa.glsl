@@ -8,9 +8,6 @@ noperspective in vec2 fragUV1;
 
 out vec4 fragColor;
 
-const float kVarianceGamma = 1.15;
-const float kBaseFeedback = 0.90;
-
 vec3 rgbToYCoCg(vec3 rgb) {
     float y = 0.25 * rgb.r + 0.50 * rgb.g + 0.25 * rgb.b;
     float co = 0.50 * rgb.r - 0.50 * rgb.b;
@@ -29,9 +26,11 @@ void main() {
     ivec2 texSize = textureSize(sMainTex, 0);
     ivec2 pixel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), texSize - ivec2(1));
     vec4 curr = texelFetch(sMainTex, pixel, 0);
-    vec3 currRgb = max(curr.rgb, vec3(0.0));
+    vec3 currRgb = curr.rgb;
     if (any(isnan(currRgb)) || any(isinf(currRgb))) {
         currRgb = vec3(0.0);
+    } else {
+        currRgb = max(currRgb, vec3(0.0));
     }
 
     vec2 uv = (vec2(pixel) + 0.5) / vec2(texSize);
@@ -53,14 +52,20 @@ void main() {
     }
     vec3 histRgb = max(histSample, vec3(0.0));
 
+    float motionPixels = length(velocity * vec2(texSize));
+    float motionFactor = clamp(motionPixels * 0.5, 0.0, 1.0);
+    float varianceGamma = mix(2.0, 1.0, motionFactor);
+
     vec3 m1 = vec3(0.0);
     vec3 m2 = vec3(0.0);
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
             ivec2 p = clamp(pixel + ivec2(dx, dy), ivec2(0), texSize - ivec2(1));
-            vec3 s = max(texelFetch(sMainTex, p, 0).rgb, vec3(0.0));
+            vec3 s = texelFetch(sMainTex, p, 0).rgb;
             if (any(isnan(s)) || any(isinf(s))) {
                 s = currRgb;
+            } else {
+                s = max(s, vec3(0.0));
             }
             vec3 ycocg = rgbToYCoCg(s);
             m1 += ycocg;
@@ -69,24 +74,22 @@ void main() {
     }
     vec3 mu = m1 / 9.0;
     vec3 sigma = sqrt(max(m2 / 9.0 - mu * mu, vec3(0.0)));
-    vec3 boxMin = mu - kVarianceGamma * sigma;
-    vec3 boxMax = mu + kVarianceGamma * sigma;
+    vec3 boxMin = mu - varianceGamma * sigma;
+    vec3 boxMax = mu + varianceGamma * sigma;
 
     vec3 histYCoCg = rgbToYCoCg(histRgb);
     vec3 clampedYCoCg = clamp(histYCoCg, boxMin, boxMax);
     vec3 clampedHist = max(yCoCgToRgb(clampedYCoCg), vec3(0.0));
 
     float lumaCurr = max(rgbToYCoCg(currRgb).x, 0.0);
-    float lumaHist = max(clampedYCoCg.x, 0.0);
-    float lumaDiff = abs(lumaCurr - lumaHist) / max(max(lumaCurr, lumaHist), 0.1);
-    float motionPixels = length(velocity * vec2(texSize));
-    float feedback = kBaseFeedback *
-                     (1.0 - 0.15 * clamp(lumaDiff, 0.0, 1.0)) *
-                     (1.0 - 0.15 * clamp(motionPixels * 0.05, 0.0, 1.0));
+    float lumaHist = max(rgbToYCoCg(clampedHist).x, 0.0);
+    float feedback = mix(0.96, 0.85, motionFactor);
 
-    float wCurr = (1.0 - feedback) / (1.0 + lumaCurr);
-    float wHist = feedback / (1.0 + lumaHist);
-    vec3 resolved = (currRgb * wCurr + clampedHist * wHist) / max(wCurr + wHist, 1e-5);
+    vec3 currTm = currRgb / (1.0 + lumaCurr);
+    vec3 histTm = clampedHist / (1.0 + lumaHist);
+    vec3 resolvedTm = mix(currTm, histTm, feedback);
+    float resolvedTmLuma = clamp(rgbToYCoCg(resolvedTm).x, 0.0, 0.9999);
+    vec3 resolved = resolvedTm / max(1.0 - resolvedTmLuma, 1e-4);
 
     fragColor = vec4(max(resolved, vec3(0.0)), curr.a);
 }
