@@ -96,6 +96,7 @@ param(
     [switch]$SkipReport
 )
 $ErrorActionPreference = 'Stop'
+$script:ExplicitProfiles = $PSBoundParameters.ContainsKey('Profiles')
 . (Join-Path $PSScriptRoot 'steam-libraries.ps1')
 
 # The showcase look as flag/value pairs, in command-line order. The A/B profiles are generated from it.
@@ -580,9 +581,9 @@ function Invoke-Suite {
     Write-Host ("Run:    {0}" -f $runRoot)
     Write-Host ("Matrix: {0} scene(s) x {1} profile(s) at {2}x{3}" -f $sceneFiles.Count, $Profiles.Count, $Width, $Height)
 
-    # A scene runs classic, showcase and the A/B profiles it names; -Profiles narrows that further.
+    # A scene runs classic, showcase and the A/B profiles it names; explicit -Profiles runs across all selected scenes.
     function Test-RunWanted($Profile, $Scene) {
-        ($Profile -eq 'classic' -or $Profile -eq 'showcase' -or $sceneInfo[$Scene.BaseName].compare -contains $Profile)
+        ($script:ExplicitProfiles -or $Profile -eq 'classic' -or $Profile -eq 'showcase' -or $sceneInfo[$Scene.BaseName].compare -contains $Profile)
     }
     foreach ($profile in $Profiles) {
         foreach ($scene in $sceneFiles) {
