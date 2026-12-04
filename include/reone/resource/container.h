@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <filesystem>
+#include <optional>
+
 #include "reone/system/types.h"
 
 #include "id.h"

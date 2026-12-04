@@ -694,9 +694,10 @@ void ResourceDirector::mountMods() {
                                  ResourceOwner::Mod,
                                  bucketOf(ResourceSourceBucket::LooseDirectory));
             ++mounted;
-        } catch (const std::exception &e) {
-            _modErrors[entry->name] = e.what();
-            warn("Failed to mount mod '" + entry->name + "': " + e.what());
+        } catch (const std::exception &ex) {
+            const std::string reason = ex.what();
+            _modErrors[entry->name] = reason.empty() ? "Unknown mount error" : reason;
+            warn("Failed to mount mod '" + entry->name + "': " + _modErrors[entry->name]);
             continue;
         }
     }
@@ -775,13 +776,20 @@ void ResourceDirector::reloadMaterialOverrides() {
     }
     const auto ordered = modsInMountOrder(_mods);
     for (const ModEntry *entry : ordered) {
+        if (_modErrors.count(entry->name) != 0) {
+            continue;
+        }
         const auto modDir = _modsRoot / entry->name;
         std::error_code error;
         if (!std::filesystem::is_directory(modDir, error)) {
             continue;
         }
-        if (auto modMaterials = findFileIgnoreCase(modDir, "materials.json")) {
-            mergeMaterialOverridesFromFile(*_materialOverrides, *modMaterials);
+        try {
+            if (auto modMaterials = findFileIgnoreCase(modDir, "materials.json")) {
+                mergeMaterialOverridesFromFile(*_materialOverrides, *modMaterials);
+            }
+        } catch (const std::exception &ex) {
+            warn("Failed to read mod materials overrides for '" + entry->name + "': " + ex.what(), LogChannel::Resources);
         }
     }
     if (!_materialOverrides->empty()) {

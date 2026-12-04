@@ -23,6 +23,7 @@
 #include <map>
 #include <stdexcept>
 
+#include "reone/graphics/materialoverrides.h"
 #include "reone/graphics/options.h"
 #include "reone/resource/director.h"
 #include "reone/resource/modsettings.h"
@@ -306,6 +307,7 @@ TEST(ModSettings, resourceDirectorIsolatesMissingAndFailingMods) {
     Resources resources;
     Resources auxResources;
     testing::NiceMock<MockTwoDAs> twoDas;
+    MaterialOverrides overrides;
 
     ResourceDirector director(
         GameID::TSL,
@@ -315,7 +317,9 @@ TEST(ModSettings, resourceDirectorIsolatesMissingAndFailingMods) {
         auxResources,
         twoDas,
         modsRoot,
-        modsFile);
+        modsFile,
+        {},
+        &overrides);
 
     director.reloadMods();
     ASSERT_TRUE(director.setModEnabled("MissingMod", true));
@@ -365,15 +369,22 @@ TEST(ModSettings, resourceDirectorIsolatesMissingAndFailingMods) {
     const fs::path mockModsRoot = tmp.path() / "mock_mods";
     const fs::path mockModsFile = tmp.path() / "mock_mods.json";
     writeFile(mockModsRoot / "BrokenMod" / "broken.txt", "x");
+    writeFile(mockModsRoot / "BrokenMod" / "materials.json", R"({"materials":{"broken_mat":{"roughness":0.1}}})");
+    writeFile(mockModsRoot / "EmptyErrorMod" / "empty.txt", "e");
     writeFile(mockModsRoot / "GoodMod" / "good.txt", "y");
+    writeFile(mockModsRoot / "GoodMod" / "materials.json", R"({"materials":{"good_mat":{"roughness":0.2}}})");
 
     testing::NiceMock<MockResources> mockResources;
     testing::NiceMock<MockResources> mockAuxResources;
+    MaterialOverrides mockOverrides;
     int goodMounts = 0;
     ON_CALL(mockResources, addFolder(testing::_, testing::_, testing::_))
         .WillByDefault([&](const fs::path &path, ResourceOwner, std::optional<ResourceSourceBucket>) {
             if (path.filename() == "BrokenMod") {
                 throw std::runtime_error("disk read failed");
+            }
+            if (path.filename() == "EmptyErrorMod") {
+                throw std::runtime_error("");
             }
             if (path.filename() == "GoodMod") {
                 ++goodMounts;
@@ -388,19 +399,26 @@ TEST(ModSettings, resourceDirectorIsolatesMissingAndFailingMods) {
         mockAuxResources,
         twoDas,
         mockModsRoot,
-        mockModsFile);
+        mockModsFile,
+        {},
+        &mockOverrides);
 
     isolatedDirector.reloadMods();
     ASSERT_TRUE(isolatedDirector.setModEnabled("BrokenMod", true));
+    ASSERT_TRUE(isolatedDirector.setModEnabled("EmptyErrorMod", true));
     ASSERT_TRUE(isolatedDirector.setModEnabled("GoodMod", true));
 
     EXPECT_GT(goodMounts, 0);
     const auto mockStatuses = isolatedDirector.mods();
     const auto *brokenStatus = findModStatus(mockStatuses, "BrokenMod");
+    const auto *emptyErrorStatus = findModStatus(mockStatuses, "EmptyErrorMod");
     const auto *goodStatus = findModStatus(mockStatuses, "GoodMod");
     ASSERT_NE(brokenStatus, nullptr);
+    ASSERT_NE(emptyErrorStatus, nullptr);
     ASSERT_NE(goodStatus, nullptr);
     EXPECT_EQ(brokenStatus->mountError, "disk read failed");
+    EXPECT_EQ(emptyErrorStatus->mountError, "Unknown mount error");
     EXPECT_TRUE(goodStatus->mountError.empty());
+    EXPECT_EQ(mockOverrides.resolveUniform("broken_mat"), glm::vec4(-1.0f, -1.0f, -1.0f, 0.0f));
+    EXPECT_EQ(mockOverrides.resolveUniform("good_mat"), glm::vec4(0.2f, -1.0f, -1.0f, 0.0f));
 }
-
