@@ -19,11 +19,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "reone/game/menupresentation.h"
@@ -167,14 +169,30 @@ TEST(RtShadows, options_and_presets_default_rt_shadows_to_false_and_round_trip) 
     EXPECT_NE(std::string::npos, cfg.read().find("rt_shadows=0"));
 }
 
-TEST(RtShadows, stub_singleton_reports_unavailable_and_is_safe_to_call) {
+TEST(RtShadows, ranks_large_multiplier_times_radius_without_float_overflow) {
+    const std::vector<RtLightCandidate> candidates {
+        {1, glm::vec3(0.0f), 1.0e25f, 1.0e20f, false, false, 1},
+        {2, glm::vec3(0.0f), 1.0e25f, 2.0e20f, false, false, 1},
+    };
+
+    const auto selected = selectRtShadowLights(candidates, glm::vec3(0.0f));
+    ASSERT_EQ(2u, selected.size());
+    EXPECT_EQ(2, selected[0].lightIndex);
+    EXPECT_EQ(1, selected[1].lightIndex);
+}
+
+TEST(RtShadows, singleton_handles_missing_context_and_empty_inputs_safely) {
+    EXPECT_EQ(4, kMaxRtShadowLights);
+
     auto &rt = RtShadows::instance();
     EXPECT_FALSE(rt.available());
     EXPECT_FALSE(rt.unavailableReason().empty());
+    EXPECT_FALSE(rt.beginFrame(nullptr, glm::ivec2(0, 0)));
     EXPECT_FALSE(rt.beginFrame(nullptr, glm::ivec2(1280, 720)));
     EXPECT_FALSE(rt.frameActive(glm::ivec2(1280, 720)));
     rt.bindInputs();
     EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 0u, {}, {}, {}));
+    EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 1u, {RtSelectedLight {0, glm::vec3(0.0f), 5.0f}}, {}, {}));
     EXPECT_EQ(0u, rt.shadowTextureGL());
     rt.endFrame();
 }

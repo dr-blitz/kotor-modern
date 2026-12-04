@@ -72,6 +72,9 @@ struct RtDynamicMeshData {
 
 /**
  * Ray-traced dynamic point light shadows through D3D12 DXR 1.1 shared with OpenGL.
+ *
+ * Render thread only, with an active OpenGL context. Any initialization or runtime
+ * failure disables RT shadows for the session with one warning log.
  */
 class RtShadows {
 public:
@@ -116,6 +119,10 @@ private:
     bool _frame {false};
     std::string _reason;
     glm::ivec2 _size {0};
+
+    void fail(const std::string &message);
+    bool start();
+    bool ensureSize(const glm::ivec2 &size);
 };
 
 } // namespace graphics

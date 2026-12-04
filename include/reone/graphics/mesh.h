@@ -265,12 +265,14 @@ public:
     const std::vector<Vertex> &vertices() const { return _vertices; }
     const std::vector<Face> &faces() const { return _faces; }
     const AABB &aabb() const { return _aabb; }
+    uint64_t generation() const { return _generation; }
 
 private:
     VertexLayout _vertexLayout;
     std::vector<Face> _faces;
 
     bool _inited {false};
+    uint64_t _generation {0};
 
     std::vector<Vertex> _vertices;
     std::vector<float> _vertexData;

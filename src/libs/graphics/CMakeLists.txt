@@ -106,6 +106,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/pixelutil.cpp
     ${GRAPHICS_SOURCE_DIR}/renderbuffer.cpp
     ${GRAPHICS_SOURCE_DIR}/rtshadows.cpp
+    ${GRAPHICS_SOURCE_DIR}/rtshadows_cs.h
     ${GRAPHICS_SOURCE_DIR}/shader.cpp
     ${GRAPHICS_SOURCE_DIR}/shaderprogram.cpp
     ${GRAPHICS_SOURCE_DIR}/texture.cpp

@@ -106,6 +106,7 @@ void Mesh::update(const std::vector<Vertex> &vertices, const std::vector<Face> &
     checkMainThread();
     _vertices = vertices;
     _faces = faces;
+    ++_generation;
     computeVertexDataFromVertices();
     computeFaceData();
     computeAABB();
