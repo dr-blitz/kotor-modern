@@ -19,6 +19,7 @@
 
 #include "reone/graphics/context.h"
 #include "reone/graphics/material.h"
+#include "reone/graphics/materialoverrides.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
@@ -346,6 +347,9 @@ void PBRRenderPass::applyMaterialToLocals(const Material &material,
         const auto &mainTex = mainTexture->get();
         if (mainTex.features().waterAlpha != -1.0f) {
             locals.waterAlpha = mainTex.features().waterAlpha;
+        }
+        if (_materialOverrides) {
+            locals.materialOverride = _materialOverrides->resolveUniform(mainTex.name());
         }
     }
     locals.mainTexFrame = material.mainTexFrame;

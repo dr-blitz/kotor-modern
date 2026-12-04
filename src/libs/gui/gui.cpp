@@ -783,7 +783,8 @@ void GUI::withRenderPass(const std::function<void(IRenderPass &)> &block) {
             _graphicsSvc.meshRegistry,
             _graphicsSvc.pbrTextures,
             _graphicsSvc.textureRegistry,
-            _graphicsSvc.uniforms);
+            _graphicsSvc.uniforms,
+            &_graphicsSvc.materialOverrides);
         auto &pass = _options.pbr ? static_cast<IRenderPass &>(pbrPass)
                                   : static_cast<IRenderPass &>(retroPass);
         block(pass);

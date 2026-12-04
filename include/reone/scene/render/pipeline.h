@@ -42,6 +42,7 @@ namespace graphics {
 class IStatistic;
 
 class Context;
+class MaterialOverrides;
 class MeshRegistry;
 class PBRTextures;
 class ShaderRegistry;
@@ -210,7 +211,8 @@ public:
                           graphics::ShaderRegistry &shaderRegistry,
                           graphics::IStatistic &statistic,
                           graphics::TextureRegistry &textureRegistry,
-                          graphics::Uniforms &uniforms) :
+                          graphics::Uniforms &uniforms,
+                          const graphics::MaterialOverrides *materialOverrides = nullptr) :
         _options(options),
         _context(context),
         _meshRegistry(meshRegistry),
@@ -218,7 +220,8 @@ public:
         _shaderRegistry(shaderRegistry),
         _statistic(statistic),
         _textureRegistry(textureRegistry),
-        _uniforms(uniforms) {
+        _uniforms(uniforms),
+        _materialOverrides(materialOverrides) {
     }
 
     std::unique_ptr<IRenderPipeline> create(RendererType type, glm::ivec2 targetSize) override;
@@ -232,6 +235,7 @@ private:
     graphics::IStatistic &_statistic;
     graphics::TextureRegistry &_textureRegistry;
     graphics::Uniforms &_uniforms;
+    const graphics::MaterialOverrides *_materialOverrides {nullptr};
 };
 
 } // namespace scene

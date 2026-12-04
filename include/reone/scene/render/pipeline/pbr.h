@@ -78,7 +78,8 @@ public:
                       graphics::ShaderRegistry &shaderRegistry,
                       graphics::IStatistic &statistic,
                       graphics::TextureRegistry &textureRegistry,
-                      graphics::Uniforms &uniforms) :
+                      graphics::Uniforms &uniforms,
+                      const graphics::MaterialOverrides *materialOverrides = nullptr) :
         RenderPipelineBase(
             std::move(targetSize),
             options,
@@ -88,7 +89,8 @@ public:
             statistic,
             textureRegistry,
             uniforms),
-        _pbrTextures(pbrTextures) {
+        _pbrTextures(pbrTextures),
+        _materialOverrides(materialOverrides) {
     }
 
     void init() override;
@@ -155,6 +157,7 @@ private:
     };
 
     graphics::PBRTextures &_pbrTextures;
+    const graphics::MaterialOverrides *_materialOverrides {nullptr};
 
     RenderTargets _targets;
 

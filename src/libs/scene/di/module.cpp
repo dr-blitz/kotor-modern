@@ -34,7 +34,8 @@ void SceneModule::init() {
         _graphics.shaderRegistry(),
         _graphics.statistic(),
         _graphics.textureRegistry(),
-        _graphics.uniforms());
+        _graphics.uniforms(),
+        &_graphics.materialOverrides());
     _graphs = std::make_unique<SceneGraphs>(
         *_renderPipelineFactory,
         _graphicsOpt,

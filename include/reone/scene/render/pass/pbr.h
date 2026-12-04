@@ -23,6 +23,7 @@ namespace reone {
 
 namespace graphics {
 
+class MaterialOverrides;
 class ShaderProgram;
 
 }
@@ -38,7 +39,8 @@ public:
                   graphics::IMeshRegistry &meshRegistry,
                   graphics::IPBRTextures &pbrTextures,
                   graphics::ITextureRegistry &textureRegistry,
-                  graphics::IUniforms &uniforms) :
+                  graphics::IUniforms &uniforms,
+                  const graphics::MaterialOverrides *materialOverrides = nullptr) :
         _options(options),
         _context(context),
         _shaderRegistry(shaderRegistry),
@@ -46,7 +48,8 @@ public:
         _meshRegistry(meshRegistry),
         _pbrTextures(pbrTextures),
         _textureRegistry(textureRegistry),
-        _uniforms(uniforms) {
+        _uniforms(uniforms),
+        _materialOverrides(materialOverrides) {
     }
 
     void draw(graphics::Mesh &mesh,
@@ -116,6 +119,7 @@ private:
     graphics::IPBRTextures &_pbrTextures;
     graphics::ITextureRegistry &_textureRegistry;
     graphics::IUniforms &_uniforms;
+    const graphics::MaterialOverrides *_materialOverrides {nullptr};
 
     void applyMaterialToLocals(const graphics::Material &material, graphics::LocalUniforms &locals);
 

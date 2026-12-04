@@ -256,7 +256,8 @@ std::unique_ptr<IRenderPipeline> RenderPipelineFactory::create(RendererType type
             _shaderRegistry,
             _statistic,
             _textureRegistry,
-            _uniforms);
+            _uniforms,
+            _materialOverrides);
     default:
         throw std::invalid_argument("Unsupported renderer type: " + std::to_string(static_cast<int>(type)));
     }

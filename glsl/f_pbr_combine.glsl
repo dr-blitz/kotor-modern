@@ -91,9 +91,10 @@ void main() {
 #endif
     int selfIllumAlpha = int(round(selfIllumSample.a * 255.0));
 #ifdef R_LIGHTING_MODERN
-    // The self illumination alpha carries the env map layer in its low 7 bits and the skin flag in bit 7.
+    // The self illumination alpha carries the env map layer in its low 6 bits, emissive override in bit 6, and skin flag in bit 7.
     bool skin = (selfIllumAlpha & 128) != 0;
-    int envMapDerivedLayer = selfIllumAlpha & 127;
+    bool emissiveOverride = (selfIllumAlpha & 64) != 0;
+    int envMapDerivedLayer = selfIllumAlpha & 63;
 #else
     int envMapDerivedLayer = selfIllumAlpha;
 #endif
@@ -247,11 +248,14 @@ void main() {
 
 #ifdef R_LIGHTING_MODERN
     // Linear HDR radiance; the tone-mapping pass encodes it. Fog is blended in linear space too.
-    vec3 diffuseLight = ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission);
+    vec3 diffuseLight = ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + (emissiveOverride ? vec3(0.0) : emission));
     // Surfaces without a lightmap (characters, the menus' model previews) are lit by an ambient authored for the
     // classic clamp; unclamped, ambient plus key light washes them out. Baked light keeps its HDR range.
     if (!lightmapped) {
         diffuseLight = min(diffuseLight, vec3(1.0));
+    }
+    if (emissiveOverride) {
+        diffuseLight += emission;
     }
     vec3 color = diffuseLight * albedo;
     if (uForceSight != 0) {

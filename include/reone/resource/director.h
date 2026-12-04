@@ -31,6 +31,7 @@ namespace reone {
 
 namespace graphics {
 
+class MaterialOverrides;
 struct GraphicsOptions;
 
 } // namespace graphics
@@ -228,7 +229,8 @@ public:
                      ITwoDAs &twoDas,
                      std::filesystem::path modsRoot = {},
                      std::filesystem::path modsFile = {},
-                     OdysseyResourceRoots odysseyRoots = {}) :
+                     OdysseyResourceRoots odysseyRoots = {},
+                     graphics::MaterialOverrides *materialOverrides = nullptr) :
         _gameId(gameId),
         _gamePath(gamePath),
         _odysseyRoots(std::move(odysseyRoots)),
@@ -237,7 +239,8 @@ public:
         _auxResources(auxResources),
         _twoDas(twoDas),
         _modsRoot(std::move(modsRoot)),
-        _modsFile(std::move(modsFile)) {
+        _modsFile(std::move(modsFile)),
+        _materialOverrides(materialOverrides) {
         if (!_odysseyRoots.nwmFiles) {
             _odysseyRoots.nwmFiles = defaultOdysseyResourceRoots(_gamePath).nwmFiles;
         }
@@ -293,6 +296,7 @@ private:
     ITwoDAs &_twoDas;
     std::filesystem::path _modsRoot;
     std::filesystem::path _modsFile;
+    graphics::MaterialOverrides *_materialOverrides {nullptr};
 
     ModSettings _mods;
     /// Files below each mod folder, by mod name; filled on demand.
@@ -319,6 +323,7 @@ private:
     void loadLiveResources();
     void loadMods();
     void mountMods();
+    void reloadMaterialOverrides();
     void scanMods();
     const std::map<std::string, std::vector<std::string>> &modFiles() const;
     std::vector<std::string> modFolders() const;

@@ -173,7 +173,7 @@ void PBRRenderPipeline::initRenderTargets() {
         "gbuffer_selfillum",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbGBufSelfIllum->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.cbGBufSelfIllum->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.cbGBufSelfIllum->init();
 
     _targets.cbGBufEyeNormal = std::make_unique<Texture>(
@@ -457,7 +457,8 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
                                _meshRegistry,
                                _pbrTextures,
                                _textureRegistry,
-                               _uniforms};
+                               _uniforms,
+                               _materialOverrides};
 
     auto &dlaa = Dlaa::instance();
     glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};

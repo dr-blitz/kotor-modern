@@ -37,6 +37,7 @@ layout(std140) uniform Locals {
     float uBillboardSize;
     float uShellOffset;
     int uMainTexFrame;
+    vec4 uMaterialOverride;
 };
 
 uniform int uEnvMapDerivedLayer;
