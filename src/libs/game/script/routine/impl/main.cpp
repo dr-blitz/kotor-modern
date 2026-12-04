@@ -73,7 +73,6 @@
 #include "reone/scene/collision.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/routine/exception/argument.h"
-#include "reone/script/routine/exception/notimplemented.h"
 #include "reone/script/variable.h"
 #include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
@@ -4885,7 +4884,9 @@ static Variable GetGold(const std::vector<Variable> &args, const RoutineContext 
 
 static Variable GetLastRespawnButtonPresser(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetLastRespawnButtonPresser");
+    // KOTOR has no multiplayer respawn dialog; return the party leader as the safe single-player identity.
+    auto leader = ctx.game.party().getLeader();
+    return Variable::ofObject(leader ? leader->id() : kObjectInvalid);
 }
 
 static Variable SetLightsaberPowered(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7901,7 +7902,9 @@ static Variable ShowDemoScreen(const std::vector<Variable> &args, const RoutineC
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("ShowDemoScreen");
+    // Cut/demo routine; return 0 matching its R_INT registration.
+    warn("ShowDemoScreen is a cut/demo routine and is ignored (" + sTexture + ")", LogChannel::Script);
+    return Variable::ofInt(0);
 }
 
 static Variable ForceHeartbeat(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -8248,7 +8251,8 @@ static Variable SetInputClass(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetInputClass");
+    debug("SetInputClass(" + std::to_string(nClass) + ") ignored", LogChannel::Script);
+    return Variable::ofNull();
 }
 
 static Variable SetForceAlwaysUpdate(const std::vector<Variable> &args, const RoutineContext &ctx) {
