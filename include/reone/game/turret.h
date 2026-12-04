@@ -564,6 +564,15 @@ public:
     float speed() const { return _speed; }
     /** The player's speed; the track plays at a hundredth of it. */
     void setSpeed(float speed);
+    float minSpeed() const { return _minSpeed; }
+    void setMinSpeed(float speed) { _minSpeed = speed; }
+    float maxSpeed() const { return _maxSpeed; }
+    void setMaxSpeed(float speed);
+    float accelerationPerSecond() const { return _accelPerSecond; }
+    void setAccelerationPerSecond(float acceleration) { _accelPerSecond = acceleration; }
+    float jumpSpeed() const { return _jumpSpeed; }
+    void setJumpSpeed(float speed) { _jumpSpeed = speed; }
+    glm::vec3 trackPosition(const Follower &follower) const;
     float lateralAcceleration() const { return _lateralAcceleration; }
     void setLateralAcceleration(float acceleration);
     float nearClip() const { return _nearClip; }
@@ -658,6 +667,10 @@ private:
     glm::vec3 _anchorPosition {0.0f};
     glm::mat4 _anchorTransform {1.0f};
     float _speed {100.0f};
+    float _minSpeed {0.0f};
+    float _maxSpeed {0.0f};
+    float _accelPerSecond {0.0f};
+    float _jumpSpeed {0.0f};
     float _lateralAcceleration {0.0f};
     float _nearClip {0.0f};
     float _farClip {0.0f};

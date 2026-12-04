@@ -1060,3 +1060,56 @@ TEST(MinigameSession, a_scripted_race_runs_from_the_countdown_to_the_finish) {
     EXPECT_EQ(race.ticks, again.ticks);
     EXPECT_EQ(race.finish, again.finish);
 }
+
+TEST(MinigameSession, apply_player_force_pushes_bike_laterally_within_tunnel_bounds) {
+    ScriptedHost host;
+    auto rightSession = makeSwoop(host, 0, {});
+    rightSession->setTSL(true);
+    rightSession->setTunnelPos(glm::vec3(13.0f, 0.0f, 6.0f));
+    rightSession->setTunnelNeg(glm::vec3(-13.0f, 0.0f, 0.0f));
+
+    rightSession->applyPlayerForce(glm::vec3(30.0f, 0.0f, 0.0f));
+    EXPECT_FLOAT_EQ(rightSession->lateralVelocity().x, 30.0f);
+    for (int i = 0; i < 10; ++i) {
+        rightSession->update(kTick, MinigameInput());
+    }
+    EXPECT_GT(rightSession->offset().x, 0.0f);
+    EXPECT_LE(rightSession->offset().x, 13.0f);
+    EXPECT_LT(rightSession->lateralVelocity().x, 30.0f);
+
+    auto leftSession = makeSwoop(host, 0, {});
+    leftSession->setTSL(true);
+    leftSession->setTunnelPos(glm::vec3(13.0f, 0.0f, 6.0f));
+    leftSession->setTunnelNeg(glm::vec3(-13.0f, 0.0f, 0.0f));
+
+    leftSession->applyPlayerForce(glm::vec3(-30.0f, 0.0f, 0.0f));
+    for (int i = 0; i < 10; ++i) {
+        leftSession->update(kTick, MinigameInput());
+    }
+    EXPECT_LT(leftSession->offset().x, 0.0f);
+    EXPECT_GE(leftSession->offset().x, -13.0f);
+}
+
+TEST(MinigameSession, apply_player_force_vertical_lifts_and_pushes_down_under_gravity) {
+    ScriptedHost host;
+    auto session = makeSwoop(host, 0, {});
+    session->setTSL(true);
+    session->setTunnelPos(glm::vec3(13.0f, 0.0f, 100.0f));
+    session->setTunnelNeg(glm::vec3(-13.0f, 0.0f, 0.0f));
+    const float ground = session->offset().z;
+
+    session->applyPlayerForce(glm::vec3(0.0f, 0.0f, 30.0f));
+    EXPECT_FLOAT_EQ(session->jumpSpeed(), 30.0f);
+    session->update(kTick, MinigameInput());
+    EXPECT_GT(session->offset().z, ground);
+
+    // A downward force mid-air slams the bike back toward the track.
+    const float beforeSlam = session->jumpSpeed();
+    session->applyPlayerForce(glm::vec3(0.0f, 0.0f, -30.0f));
+    EXPECT_NEAR(session->jumpSpeed(), beforeSlam - 30.0f, 1e-4f);
+    for (int i = 0; i < 30; ++i) {
+        session->update(kTick, MinigameInput());
+    }
+    EXPECT_FLOAT_EQ(session->offset().z, ground);
+    EXPECT_FLOAT_EQ(session->jumpSpeed(), 0.0f);
+}

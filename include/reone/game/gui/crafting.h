@@ -997,6 +997,103 @@ private:
     void close();
 };
 
+/**
+ * TSL's swoop bike upgrade station (ShowSwoopUpgradeScreen, swoopup_p).
+ * Reads swoopupgrade.2da and updates the party's persisted swoop upgrade
+ * levels (PT_SWOOP1-3: Engine, Accelerator, Frame).
+ */
+class SwoopUpgradePanel : public GameGUI {
+public:
+    static constexpr int kSlotCount = 3;
+
+    SwoopUpgradePanel(Game &game, ServicesView &services);
+
+    bool handle(const input::Event &event) override;
+    void update(float dt) override;
+
+    void open();
+
+    const std::array<uint32_t, kSlotCount> &pendingUpgrades() const { return _upgrades; }
+
+protected:
+    void preload(gui::IGUI &gui) override;
+    void onClick(const std::string &control) override;
+    void onSelectionChanged(const std::string &control, bool selected) override;
+
+private:
+    struct SlotInfo {
+        int group {0};
+        std::string icon;
+        int nameStrRef {0};
+        int descStrRef {0};
+        std::string button;
+        std::string label;
+    };
+
+    struct Slot {
+        std::shared_ptr<Item> held;
+        std::shared_ptr<gui::Button> button;
+        std::shared_ptr<gui::Label> label;
+    };
+
+    struct Candidate {
+        std::shared_ptr<Item> item;
+        uint32_t level {0};
+        int row {-1};
+        bool current {false};
+    };
+
+    struct Controls {
+        std::shared_ptr<gui::Button> BTN_ASSEMBLE;
+        std::shared_ptr<gui::Button> BTN_BACK;
+        std::shared_ptr<gui::Label> LBL_DESCBG;
+        std::shared_ptr<gui::Label> LBL_PROPERTY;
+        std::shared_ptr<gui::Label> LBL_SLOTNAME;
+        std::shared_ptr<gui::Label> LBL_TITLE;
+        std::shared_ptr<gui::Label> LBL_UPGRADES;
+        std::shared_ptr<gui::Label> LBL_UPGRADE_COUNT;
+        std::shared_ptr<gui::ListBox> LB_DESC;
+        std::shared_ptr<gui::ListBox> LB_ITEMS;
+        std::shared_ptr<gui::Label> THREE_D_MODEL;
+    };
+
+    static const std::array<SlotInfo, kSlotCount> &slotInfos();
+
+    Controls _controls;
+    std::shared_ptr<resource::TwoDA> _swoopTable;
+    std::array<Slot, kSlotCount> _slots;
+    std::array<uint32_t, kSlotCount> _upgrades {};
+    std::array<uint32_t, kSlotCount> _backup {};
+    std::vector<std::shared_ptr<Item>> _taken;
+    std::vector<std::shared_ptr<Item>> _returned;
+    std::vector<Candidate> _candidates;
+    std::optional<int> _listSlot;
+    std::optional<int> _describedCandidate;
+    std::shared_ptr<scene::ModelSceneNode> _swoopModel;
+    float _modelSpinDegrees {0.0f};
+
+    void onGUILoaded() override;
+    bool handleActiveControlKey(const input::KeyEvent &key);
+
+    std::shared_ptr<Object> partyInventory() const;
+    std::optional<int> slotOfButton(const std::string &tag) const;
+    int findRow(int group, uint32_t level) const;
+    void build3DView();
+    void clear3DView();
+    void showSlots();
+    void closeList();
+    void showList(int slot);
+    void refreshSlots();
+    void describeBike();
+    void describeSlot(int slot);
+    void pick(int entry);
+    std::shared_ptr<Item> take(const std::shared_ptr<Item> &stack);
+    std::shared_ptr<Item> giveBack(const std::shared_ptr<Item> &upgrade);
+    void assemble();
+    void cancel();
+    void finish();
+};
+
 } // namespace game
 
 } // namespace reone

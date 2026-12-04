@@ -106,6 +106,7 @@ public:
     MOCK_METHOD(std::shared_ptr<IGUI>, get, (const std::string &, std::function<void(IGUI &)>), (override));
     MOCK_METHOD(std::shared_ptr<IGUI>, load, (const std::string &, std::function<void(IGUI &)>), (override));
     MOCK_METHOD(void, updateClock, (float), (override));
+    MOCK_METHOD(void, refreshLayout, (), (override));
 
     Tooltip &tooltip() override { return _tooltip; }
 

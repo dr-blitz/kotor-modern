@@ -860,6 +860,10 @@ bool Turret::start(const MinigameSpec &spec, FirstPersonCamera *camera, const st
     _heartbeatTime = 0.0f;
     _trackPlaying = false;
     _speed = kDefaultSpeed;
+    _minSpeed = _spec.player.minimumSpeed;
+    _maxSpeed = glm::max(0.0f, _spec.player.maximumSpeed);
+    _accelPerSecond = _spec.player.accelPerSecond;
+    _jumpSpeed = 0.0f;
     _trackResRef = _spec.player.trackResRef;
     _lateralAcceleration = _spec.lateralAccel > 0.0f ? _spec.lateralAccel : kDefaultLateralAcceleration;
     _nearClip = _spec.nearClip > 0.0f ? _spec.nearClip : kDefaultClipPlaneNear;
@@ -1319,6 +1323,22 @@ void Turret::setSpeed(float speed) {
     if (_trackPlaying && _player && _player->trackNode && !_player->trackAnimation.empty()) {
         _player->trackNode->setAnimationSpeed(_player->trackAnimation, speed / kDefaultSpeed);
     }
+}
+
+void Turret::setMaxSpeed(float speed) {
+    if (speed >= 0.0f) {
+        _maxSpeed = speed;
+    }
+}
+
+glm::vec3 Turret::trackPosition(const Follower &follower) const {
+    if (follower.trackNode) {
+        if (auto hook = follower.trackNode->getNodeByName(kModelHookName)) {
+            return transformOrigin(hook->absoluteTransform());
+        }
+        return transformOrigin(follower.trackNode->absoluteTransform());
+    }
+    return follower.position;
 }
 
 void Turret::setLateralAcceleration(float acceleration) {
