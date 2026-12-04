@@ -115,6 +115,7 @@ $featureOff = [ordered]@{
     'showcase-nosaber'      = @{ '--saberlight' = '0' }
     'showcase-taa'          = [ordered]@{ '--fxaa' = '0'; '--taa' = '1'; '--auto-exposure' = '1' }
     'showcase-high'         = [ordered]@{ '--fxaa' = '0'; '--taa' = '1'; '--auto-exposure' = '1'; '--render-scale' = '1.5' }
+    'showcase-rt'           = [ordered]@{ '--fxaa' = '0'; '--taa' = '1'; '--auto-exposure' = '1'; '--rt-shadows' = '1' }
 }
 $profileFlags = [ordered]@{ 'classic' = @('--pbr', '0', '--lighting', '0') }
 foreach ($name in @('showcase') + @($featureOff.Keys)) {
