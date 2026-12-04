@@ -21,9 +21,16 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <stdexcept>
 
+#include "reone/graphics/options.h"
+#include "reone/resource/director.h"
 #include "reone/resource/modsettings.h"
+#include "reone/resource/resources.h"
 
+#include "../fixtures/resource.h"
+
+using namespace reone::graphics;
 using namespace reone::resource;
 
 namespace {
@@ -61,6 +68,17 @@ ModSettings settings(std::vector<ModEntry> mods) {
     ModSettings result;
     result.mods = std::move(mods);
     return result;
+}
+
+const IResourceDirector::ModStatus *findModStatus(
+    const std::vector<IResourceDirector::ModStatus> &mods,
+    const std::string &name) {
+    for (const auto &mod : mods) {
+        if (mod.name == name) {
+            return &mod;
+        }
+    }
+    return nullptr;
 }
 
 } // namespace
@@ -236,5 +254,153 @@ TEST(ModSettings, collisionsAreOrderedByFile) {
     ASSERT_EQ(collisions.size(), 2u);
     EXPECT_EQ(collisions[0].file, "a.txt");
     EXPECT_EQ(collisions[1].file, "b.txt");
+}
+
+TEST(ModSettings, collisionsMatchCanonicalResourceIdAcrossSubfolders) {
+    ModSettings s = settings({{"ModA", true, 1}, {"ModB", true, 0}});
+    const std::map<std::string, std::vector<std::string>> files {
+        {"ModA", {"Textures/HERO.TGA"}},
+        {"ModB", {"override/hero.tga"}}};
+
+    const auto collisions = findCollisions(s, files);
+    ASSERT_EQ(collisions.size(), 1u);
+    EXPECT_EQ(collisions[0].file, "hero.tga");
+    EXPECT_EQ(collisions[0].mods, (std::vector<std::string> {"ModA", "ModB"}));
+}
+
+TEST(ModSettings, collisionsIgnoreNonResourceAndEngineConfigFiles) {
+    ModSettings s = settings({{"ModA", true, 1}, {"ModB", true, 0}});
+    const std::map<std::string, std::vector<std::string>> files {
+        {"ModA", {"README.md", "notes", "materials.json", "emptyext.", ".hidden"}},
+        {"ModB", {"docs/README.md", "notes", "materials.json", "emptyext.", ".hidden"}}};
+
+    EXPECT_TRUE(findCollisions(s, files).empty());
+}
+
+TEST(ModSettings, collisionsDeduplicateIntraModDuplicatesAndPreventSelfCollision) {
+    ModSettings single = settings({{"ModA", true, 0}});
+    const std::map<std::string, std::vector<std::string>> singleFiles {
+        {"ModA", {"a/hero.tga", "b/hero.tga"}}};
+    EXPECT_TRUE(findCollisions(single, singleFiles).empty());
+
+    ModSettings two = settings({{"ModA", true, 1}, {"ModB", true, 0}});
+    const std::map<std::string, std::vector<std::string>> twoFiles {
+        {"ModA", {"a/hero.tga", "b/hero.tga"}},
+        {"ModB", {"c/hero.tga"}}};
+    const auto collisions = findCollisions(two, twoFiles);
+    ASSERT_EQ(collisions.size(), 1u);
+    EXPECT_EQ(collisions[0].file, "hero.tga");
+    EXPECT_EQ(collisions[0].mods, (std::vector<std::string> {"ModA", "ModB"}));
+}
+
+TEST(ModSettings, resourceDirectorIsolatesMissingAndFailingMods) {
+    TempDir tmp;
+    const fs::path gameDir = tmp.path() / "game";
+    const fs::path modsRoot = tmp.path() / "mods";
+    const fs::path modsFile = tmp.path() / "mods.json";
+    fs::create_directories(gameDir);
+    writeFile(modsRoot / "MissingMod" / "missing.txt", "from-missing");
+    writeFile(modsRoot / "HealthyMod" / "healthy.txt", "from-healthy");
+
+    GraphicsOptions graphicsOpt;
+    Resources resources;
+    Resources auxResources;
+    testing::NiceMock<MockTwoDAs> twoDas;
+
+    ResourceDirector director(
+        GameID::TSL,
+        gameDir,
+        graphicsOpt,
+        resources,
+        auxResources,
+        twoDas,
+        modsRoot,
+        modsFile);
+
+    director.reloadMods();
+    ASSERT_TRUE(director.setModEnabled("MissingMod", true));
+    ASSERT_TRUE(director.setModEnabled("HealthyMod", true));
+
+    // Delete MissingMod folder after discovery, then remount to trigger missing-folder isolation.
+    fs::remove_all(modsRoot / "MissingMod");
+    director.remountMods();
+
+    auto statuses = director.mods();
+    const auto *missingStatus = findModStatus(statuses, "MissingMod");
+    const auto *healthyStatus = findModStatus(statuses, "HealthyMod");
+    ASSERT_NE(missingStatus, nullptr);
+    ASSERT_NE(healthyStatus, nullptr);
+    EXPECT_FALSE(missingStatus->mountError.empty());
+    EXPECT_TRUE(healthyStatus->mountError.empty());
+
+    auto healthyRes = resources.find(ResourceId("healthy", ResType::Txt));
+    ASSERT_TRUE(healthyRes.has_value());
+    EXPECT_EQ(std::string(healthyRes->data.begin(), healthyRes->data.end()), "from-healthy");
+
+    // Disabling the broken mod clears its mountError; re-enabling while missing reports it again.
+    ASSERT_TRUE(director.setModEnabled("MissingMod", false));
+    statuses = director.mods();
+    missingStatus = findModStatus(statuses, "MissingMod");
+    ASSERT_NE(missingStatus, nullptr);
+    EXPECT_TRUE(missingStatus->mountError.empty());
+
+    ASSERT_TRUE(director.setModEnabled("MissingMod", true));
+    statuses = director.mods();
+    missingStatus = findModStatus(statuses, "MissingMod");
+    ASSERT_NE(missingStatus, nullptr);
+    EXPECT_FALSE(missingStatus->mountError.empty());
+
+    // Restoring the folder and remounting clears the error and serves its resources.
+    writeFile(modsRoot / "MissingMod" / "missing.txt", "from-missing");
+    director.remountMods();
+    statuses = director.mods();
+    missingStatus = findModStatus(statuses, "MissingMod");
+    ASSERT_NE(missingStatus, nullptr);
+    EXPECT_TRUE(missingStatus->mountError.empty());
+    auto missingRes = resources.find(ResourceId("missing", ResType::Txt));
+    ASSERT_TRUE(missingRes.has_value());
+    EXPECT_EQ(std::string(missingRes->data.begin(), missingRes->data.end()), "from-missing");
+
+    // Also verify an exception thrown by IResources::addFolder is isolated per mod.
+    const fs::path mockModsRoot = tmp.path() / "mock_mods";
+    const fs::path mockModsFile = tmp.path() / "mock_mods.json";
+    writeFile(mockModsRoot / "BrokenMod" / "broken.txt", "x");
+    writeFile(mockModsRoot / "GoodMod" / "good.txt", "y");
+
+    testing::NiceMock<MockResources> mockResources;
+    testing::NiceMock<MockResources> mockAuxResources;
+    int goodMounts = 0;
+    ON_CALL(mockResources, addFolder(testing::_, testing::_, testing::_))
+        .WillByDefault([&](const fs::path &path, ResourceOwner, std::optional<ResourceSourceBucket>) {
+            if (path.filename() == "BrokenMod") {
+                throw std::runtime_error("disk read failed");
+            }
+            if (path.filename() == "GoodMod") {
+                ++goodMounts;
+            }
+        });
+
+    ResourceDirector isolatedDirector(
+        GameID::TSL,
+        gameDir,
+        graphicsOpt,
+        mockResources,
+        mockAuxResources,
+        twoDas,
+        mockModsRoot,
+        mockModsFile);
+
+    isolatedDirector.reloadMods();
+    ASSERT_TRUE(isolatedDirector.setModEnabled("BrokenMod", true));
+    ASSERT_TRUE(isolatedDirector.setModEnabled("GoodMod", true));
+
+    EXPECT_GT(goodMounts, 0);
+    const auto mockStatuses = isolatedDirector.mods();
+    const auto *brokenStatus = findModStatus(mockStatuses, "BrokenMod");
+    const auto *goodStatus = findModStatus(mockStatuses, "GoodMod");
+    ASSERT_NE(brokenStatus, nullptr);
+    ASSERT_NE(goodStatus, nullptr);
+    EXPECT_EQ(brokenStatus->mountError, "disk read failed");
+    EXPECT_TRUE(goodStatus->mountError.empty());
 }
 

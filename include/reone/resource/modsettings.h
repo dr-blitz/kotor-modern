@@ -60,7 +60,7 @@ struct ModSettings {
 
 /// A resref more than one enabled mod ships, and who ships it.
 struct ModCollision {
-    /// Lowercase relative path, extension included, e.g. "appearance.2da".
+    /// Canonical resource name "<resref>.<ext>", matched by ResourceId across subfolders.
     std::string file;
     /// Mods shipping the file, highest priority first: the first one wins.
     std::vector<std::string> mods;

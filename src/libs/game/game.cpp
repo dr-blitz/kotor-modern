@@ -10702,8 +10702,12 @@ void Game::consoleMods(const ConsoleArgs &args) {
         print("mods: " + std::to_string(mods.size()) + " known from " + director.modsRoot().string() +
               ", order " + director.modsFile().string());
         for (const auto &mod : mods) {
-            print("  " + std::to_string(mod.priority) + " " + mod.name +
-                  (mod.enabled ? " enabled" : " disabled") + " (" + std::to_string(mod.files) + " files)");
+            std::string line = "  " + std::to_string(mod.priority) + " " + mod.name +
+                               (mod.enabled ? " enabled" : " disabled") + " (" + std::to_string(mod.files) + " files)";
+            if (!mod.mountError.empty()) {
+                line += " [ERROR: " + mod.mountError + "]";
+            }
+            print(line);
         }
         for (const auto &collision : director.modCollisions()) {
             print("  collision " + collision.file + ": " + joined(collision.mods) + " (first wins)");

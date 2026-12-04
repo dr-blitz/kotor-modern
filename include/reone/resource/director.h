@@ -194,6 +194,7 @@ public:
         bool enabled {false};
         int priority {0};
         std::size_t files {0};
+        std::string mountError {};
     };
 
     virtual std::vector<ModStatus> mods() const = 0;
@@ -301,6 +302,8 @@ private:
     ModSettings _mods;
     /// Files below each mod folder, by mod name; filled on demand.
     mutable std::map<std::string, std::vector<std::string>> _modFiles;
+    /// Mount errors keyed by mod name from the most recent mountMods() pass.
+    std::map<std::string, std::string> _modErrors;
 
     std::unique_ptr<SaveSessionState> _saveSession;
 
