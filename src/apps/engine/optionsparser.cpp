@@ -103,6 +103,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("ssgi", value<float>()->default_value(options->graphics.ssgi), "modern lighting bounce light strength, 0 off to 2")     //
         ("shadowsoftness", value<float>()->default_value(options->graphics.shadowSoftness), "modern lighting soft shadow penumbra size, 0 off to 4")   //
         ("contactshadows", value<bool>()->default_value(options->graphics.contactShadows), "modern lighting contact shadows")   //
+        ("rt-shadows", value<bool>()->default_value(options->graphics.rtShadows), "modern lighting ray-traced dynamic light shadows (DXR 1.1)") //
+        ("rt_shadows", value<bool>()->default_value(options->graphics.rtShadows), "modern lighting ray-traced dynamic light shadows in configuration") //
         ("saberlight", value<float>()->default_value(options->graphics.saberLight), "modern lighting lightsaber point light strength, 0 off to 2") //
         ("parallax", value<float>()->default_value(options->graphics.parallax), "modern lighting parallax depth from diffuse textures, 0 off to 1") //
         ("subsurface", value<float>()->default_value(options->graphics.subsurface), "modern lighting skin subsurface scattering, 0 off to 1") //
@@ -270,6 +272,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
     }
     options->graphics.shadowSoftness = std::clamp(options->graphics.shadowSoftness, 0.0f, 4.0f);
     options->graphics.contactShadows = vars["contactshadows"].as<bool>();
+    options->graphics.rtShadows =
+        !vars["rt-shadows"].defaulted() ? vars["rt-shadows"].as<bool>() : vars["rt_shadows"].as<bool>();
     options->graphics.saberLight = vars["saberlight"].as<float>();
     if (!std::isfinite(options->graphics.saberLight)) {
         throw std::invalid_argument("--saberlight must be finite");
@@ -343,6 +347,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
             options->graphics.shadowSoftness = std::clamp(v, 0.0f, 4.0f);
         }
         if (isSet("contactshadows")) options->graphics.contactShadows = overrides["contactshadows"].as<bool>();
+        if (isSet("rt-shadows")) {
+            options->graphics.rtShadows = overrides["rt-shadows"].as<bool>();
+        } else if (isSet("rt_shadows")) {
+            options->graphics.rtShadows = overrides["rt_shadows"].as<bool>();
+        }
         if (isSet("saberlight")) {
             float v = overrides["saberlight"].as<float>();
             if (!std::isfinite(v)) throw std::invalid_argument("--saberlight must be finite");
