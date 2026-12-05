@@ -76,6 +76,9 @@ try {
     $status = Invoke-Patcher @('-GamePath', $game, '-Status')
     Check ($status.Code -eq 0) '-Status exits 0 on a fresh deploy'
     if ($status.Code -ne 0) { Write-Host $status.Output }
+    Check (Test-Path -LiteralPath (Join-Path $game 'materials.json') -PathType Leaf) 'materials.json deployed next to game executable'
+    $manifest = Get-Content -LiteralPath (Join-Path $game '_vanilla_backup\deploy.json') -Raw | ConvertFrom-Json
+    Check ([bool](@($manifest.created) + @($manifest.files) | Where-Object { $_.Path -eq 'materials.json' })) 'deploy.json records materials.json'
 
     Write-Host 'simulated session'
     Add-Content -LiteralPath (Join-Path $game 'reone.cfg') -Value 'width=999' -Encoding ascii

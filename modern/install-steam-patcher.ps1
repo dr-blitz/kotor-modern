@@ -110,6 +110,12 @@ foreach ($candidate in @($PSScriptRoot, (Join-Path $repo 'build-x64\bin'))) {
 if (-not $bin) { $bin = Join-Path $repo 'build-x64\bin' }
 $engineSource = Join-Path $bin 'engine.exe'
 $shaderSource = Join-Path $bin 'shaderpack.erf'
+$materialsSource = @(
+    (Join-Path $bin 'materials.json'),
+    (Join-Path $bin 'modern\materials.json'),
+    (Join-Path $PSScriptRoot 'materials.json')
+) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $materialsSource) { $materialsSource = Join-Path $PSScriptRoot 'materials.json' }
 $backupDirName = '_vanilla_backup'
 $manifestName = 'deploy.json'
 # Files the engine writes at run time; the uninstaller removes them again.
@@ -328,6 +334,7 @@ function Invoke-Deploy {
     Assert-NotRunning $root
     if (-not (Test-Path -LiteralPath $engineSource)) { throw "engine.exe is not built: $engineSource (run modern\build-x64.ps1)" }
     if (-not (Test-Path -LiteralPath $shaderSource)) { throw "shaderpack.erf is not built: $shaderSource (run modern\build-x64.ps1)" }
+    if (-not (Test-Path -LiteralPath $materialsSource)) { throw "materials.json is not found: $materialsSource" }
     Assert-X64 $engineSource
     # No deploy.json yet the executable is already ours: a backup would overwrite the only vanilla copy.
     if (Test-LooksDeployed (Join-Path $root $exeName)) {
@@ -346,6 +353,7 @@ function Invoke-Deploy {
     $ship = @([pscustomobject]@{ Name = $exeName; Source = $engineSource; Note = 'engine, renamed for the store launch' })
     foreach ($dll in $dlls) { $ship += [pscustomobject]@{ Name = $dll.Name; Source = $dll.FullName; Note = '' } }
     $ship += [pscustomobject]@{ Name = 'shaderpack.erf'; Source = $shaderSource; Note = '' }
+    $ship += [pscustomobject]@{ Name = 'materials.json'; Source = $materialsSource; Note = '' }
     if ($StreamlineDir) {
         $slDir = if (Test-Path -LiteralPath (Join-Path $StreamlineDir 'bin\x64\sl.interposer.dll')) { Join-Path $StreamlineDir 'bin\x64' } else { $StreamlineDir }
         foreach ($name in @('sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'nvngx_dlss.dll')) {
@@ -448,7 +456,7 @@ function Invoke-Status {
 
     if (-not (Test-Path -LiteralPath $manifestPath)) {
         $stray = @(Get-ChildItem -LiteralPath $root -File -ErrorAction SilentlyContinue |
-            Where-Object { ($runtimeOutputs -contains $_.Name) -or $_.Name -eq 'shaderpack.erf' })
+            Where-Object { ($runtimeOutputs -contains $_.Name) -or $_.Name -eq 'shaderpack.erf' -or $_.Name -eq 'materials.json' })
         Write-Host ''
         Write-Host 'Verdict: NOT DEPLOYED - no deploy.json in _vanilla_backup\; this script has nothing out.' -ForegroundColor Green
         if ($stray.Count -gt 0) {
