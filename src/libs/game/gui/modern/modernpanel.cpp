@@ -19,8 +19,11 @@
 #include "modernpanel.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -44,6 +47,7 @@
 #include "reone/graphics/window.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/director.h"
+#include "reone/resource/modpatcher.h"
 
 namespace reone {
 
@@ -114,6 +118,12 @@ int indexOf(const int *values, int count, int value, int fallback) {
 }
 
 } // namespace
+
+ModernPanel::~ModernPanel() {
+    if (_patcherFuture.valid()) {
+        _patcherFuture.wait();
+    }
+}
 
 void ModernPanel::recordFrame(float dt) {
     if (!(dt > 0.0f)) {
@@ -801,6 +811,73 @@ void ModernPanel::drawModsTab(Game &game) {
             ImGui::TextUnformatted(owners.c_str());
         }
         ImGui::EndTable();
+    }
+
+    if (_patcherRunning && _patcherFuture.valid() &&
+        _patcherFuture.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
+        const resource::ModPatchResult result = _patcherFuture.get();
+        _patcherRunning = false;
+        _patcherLog = result.outputLog;
+        if (result.ok) {
+            director.reloadMods();
+            _patcherStatus = "Installed '" + result.outputModDir.filename().u8string() + "' (" +
+                             std::to_string(result.extractedFiles) + " files) into " +
+                             result.outputModDir.u8string() +
+                             ". Enable in list & restart to reload textures/models.";
+            if (result.extractedRequiresTierALayering) {
+                _patcherStatus +=
+                    " Warning: mod extracted dialog.tlk or modules/*.mod which Tier B does not mount yet; use Tier A for full TLK/module edits.";
+            }
+        } else {
+            _patcherStatus = "Tier C install failed: " + (result.error.empty() ? "unknown error" : result.error);
+        }
+    }
+
+    ImGui::Separator();
+    if (ImGui::CollapsingHeader("Install TSLPatcher / HoloPatcher Mod (Tier C)")) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled(
+            "Runs an external HoloPatcher/TSLPatcher CLI in a temporary staging folder and saves the resulting overlay under %s without modifying the retail game folder.",
+            director.modsRoot().u8string().c_str());
+        ImGui::PopTextWrapPos();
+
+        ImGui::BeginDisabled(_patcherRunning);
+        ImGui::InputText("Patcher CLI exe", _patcherExe, IM_ARRAYSIZE(_patcherExe));
+        ImGui::InputText("Mod folder (tslpatchdata)", _patcherSourceDir, IM_ARRAYSIZE(_patcherSourceDir));
+        ImGui::InputText("Target mod name", _patcherModName, IM_ARRAYSIZE(_patcherModName));
+        ImGui::EndDisabled();
+
+        const bool missingInput = _patcherExe[0] == '\0' ||
+                                  _patcherSourceDir[0] == '\0' ||
+                                  _patcherModName[0] == '\0' ||
+                                  game.options().game.path.empty() ||
+                                  director.modsRoot().empty();
+        ImGui::BeginDisabled(missingInput || _patcherRunning);
+        if (ImGui::Button("Install to Mods")) {
+            resource::ModPatchRequest req;
+            req.patcherExe = std::filesystem::u8path(_patcherExe);
+            req.modSourceDir = std::filesystem::u8path(_patcherSourceDir);
+            req.gameDir = game.options().game.path;
+            req.modsRoot = director.modsRoot();
+            req.targetModName = _patcherModName;
+            _patcherRunning = true;
+            _patcherStatus = "Running patcher...";
+            _patcherLog.clear();
+            _patcherFuture = std::async(std::launch::async, [req]() {
+                return resource::runModPatcher(req);
+            });
+        }
+        ImGui::EndDisabled();
+
+        if (!_patcherStatus.empty()) {
+            ImGui::TextWrapped("%s", _patcherStatus.c_str());
+        }
+        if (!_patcherLog.empty()) {
+            if (ImGui::BeginChild("tier-c-log", ImVec2(0.0f, 110.0f), true, ImGuiWindowFlags_HorizontalScrollbar)) {
+                ImGui::TextUnformatted(_patcherLog.data(), _patcherLog.data() + _patcherLog.size());
+            }
+            ImGui::EndChild();
+        }
     }
 }
 
