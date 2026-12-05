@@ -67,6 +67,8 @@ void PBRRenderPipeline::invalidateHistory() {
     _taaHistoryValid = false;
     _hasPrevCamera = false;
     _hasCurrCamera = false;
+    _rtLitHistoryValid = false;
+    _rtHasPrevCamera = false;
 }
 
 void PBRRenderPipeline::initRenderTargets() {
@@ -377,6 +379,20 @@ void PBRRenderPipeline::initRenderTargets() {
         _targets.fbTaaHistory = std::make_shared<Framebuffer>();
         _targets.fbTaaHistory->attachColorDepth(_targets.cbTaaHistory, nullptr);
         _targets.fbTaaHistory->init();
+
+        auto rtHistoryProps = getTextureProperties(TextureUsage::ColorBuffer);
+        rtHistoryProps.minFilter = Texture::Filtering::Nearest;
+        rtHistoryProps.magFilter = Texture::Filtering::Nearest;
+        _targets.cbRtLitHistory = std::make_shared<Texture>(
+            "rt_lit_history",
+            TextureType::TwoDim,
+            rtHistoryProps);
+        _targets.cbRtLitHistory->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
+        _targets.cbRtLitHistory->init();
+
+        _targets.fbRtLitHistory = std::make_shared<Framebuffer>();
+        _targets.fbRtLitHistory->attachColorDepth(_targets.cbRtLitHistory, nullptr);
+        _targets.fbRtLitHistory->init();
     }
 
     // Output framebuffer
@@ -512,13 +528,20 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
             renderSSGI();
         }
 
-        _rtShadowsActive = _options.lighting == 1 && effects.rtShadows &&
-                           RtShadows::instance().frameActive(_targetSize) &&
-                           applyRtShadows(RtShadows::instance(), *effects.rtShadows);
+        auto rtResult = (_options.lighting == 1 && effects.rtShadows && RtShadows::instance().frameActive(_targetSize))
+                            ? applyRtEffects(RtShadows::instance(), *effects.rtShadows)
+                            : RtEvaluateResult {};
+        _rtShadowsActive = rtResult.shadowsTraced;
+        _rtReflectionsActive = rtResult.reflectionsTraced;
         _rtShadowLightIndices = _rtShadowsActive ? rtShadowLightIndices(effects.rtShadows->lights) : glm::vec4(-1.0f);
 
         // Blur highlights
         combineOpaqueGeometry(effects.clearColor);
+        if (_options.lighting == 1 && effects.rtShadows && effects.rtShadows->reflections) {
+            captureRtLitHistory(*effects.rtShadows);
+        } else {
+            _rtLitHistoryValid = false;
+        }
         // A pipeline rebuild or a frame without bounce light leaves no history behind.
         _giHistoryValid = giActive();
         if (_giHistoryValid) {
@@ -782,20 +805,57 @@ void PBRRenderPipeline::applyDLAA(Dlaa &dlaa) {
     _context.resetReadFramebuffer();
 }
 
-// Copies the opaque depth and eye normals into the images shared with the RT shadow pass and traces the selected
-// lights. False when nothing was traced; the combine then lights as without RT shadows.
-bool PBRRenderPipeline::applyRtShadows(RtShadows &rtShadows, const RtShadowInputs &inputs) {
+// Copies the opaque depth, eye normals, and optional previous-frame lit history into the images shared with the RT pass
+// and evaluates shadows/reflections.
+RtEvaluateResult PBRRenderPipeline::applyRtEffects(RtShadows &rtShadows, const RtShadowInputs &inputs) {
     // The shared framebuffer is bound behind the context's back; the combine binds its own next.
+    const bool cut = !_rtHasPrevCamera || !_hasCurrCamera ||
+                     isCameraCut(_rtPrevCameraPos, _currCameraPos, _rtPrevCameraForward, _currCameraForward);
+    const bool hasHistory = inputs.reflections && _rtLitHistoryValid && _targets.cbRtLitHistory && !cut;
     _context.resetDrawFramebuffer();
     _context.resetReadFramebuffer();
-    rtShadows.bindInputs();
-    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrRtInputs));
+    rtShadows.bindInputs(inputs.reflections);
+    auto &prog = _shaderRegistry.get(ShaderProgramId::pbrRtInputs);
+    _context.useProgram(prog);
+    prog.setUniform("uHasLitHistory", hasHistory ? 1.0f : 0.0f);
     _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
     _context.bindTexture(*_targets.cbGBufEyeNormal, TextureUnits::gBufEyeNormal);
+    if (hasHistory) {
+        _context.bindTexture(*_targets.cbRtLitHistory, TextureUnits::giHistory);
+    }
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
-    bool traced = rtShadows.evaluate(inputs.viewInv, inputs.viewProjInv, _rtFrameIndex++,
-                                     inputs.lights, inputs.staticMeshes, inputs.dynamicMeshes);
-    return traced;
+
+    RtReflectionParams refl;
+    refl.enabled = inputs.reflections;
+    refl.hasLitHistory = hasHistory;
+    refl.cameraPos = inputs.cameraPos;
+    refl.worldAmbient = inputs.worldAmbient;
+    refl.prevView = _rtPrevView;
+    refl.prevViewProj = _rtPrevViewProj;
+    return rtShadows.evaluateFrame(inputs.viewInv, inputs.viewProjInv, _rtFrameIndex++,
+                                   inputs.lights, inputs.staticMeshes, inputs.dynamicMeshes, refl);
+}
+
+void PBRRenderPipeline::captureRtLitHistory(const RtShadowInputs &inputs) {
+    if (!_targets.fbRtLitHistory || !_targets.cbRtLitHistory) {
+        _rtLitHistoryValid = false;
+        return;
+    }
+    _context.bindDrawFramebuffer(*_targets.fbRtLitHistory, {0});
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrRtHistory));
+    _context.bindTexture(*_targets.cbDeferredOpaque1, TextureUnits::mainTex);
+    _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
+    _context.clearColor();
+    _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+
+    _rtPrevView = inputs.view;
+    _rtPrevViewProj = inputs.viewProj;
+    _rtLitHistoryValid = true;
+    if (_hasCurrCamera) {
+        _rtPrevCameraPos = _currCameraPos;
+        _rtPrevCameraForward = _currCameraForward;
+        _rtHasPrevCamera = true;
+    }
 }
 
 void PBRRenderPipeline::applyTAA() {
@@ -882,6 +942,7 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
         combine.setUniform("uSubsurface", _options.subsurface);
         combine.setUniform("uRTShadowsEnabled", _rtShadowsActive ? 1.0f : 0.0f);
         combine.setUniform("uRTShadowLightIndices", _rtShadowLightIndices);
+        combine.setUniform("uRTReflectionsEnabled", _rtReflectionsActive ? 1.0f : 0.0f);
     }
     _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0, 1});
     _context.bindTexture(*_targets.cbGBufDiffuse);
@@ -905,6 +966,9 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
     }
     if (_rtShadowsActive) {
         _context.bindTexture2DGL(RtShadows::instance().shadowTextureGL(), TextureUnits::rtShadows);
+    }
+    if (_rtReflectionsActive) {
+        _context.bindTexture2DGL(RtShadows::instance().reflectionTextureGL(), TextureUnits::rtReflections);
     }
     _context.clearColorDepth();
     _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0});

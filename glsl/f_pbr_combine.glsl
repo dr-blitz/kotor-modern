@@ -28,6 +28,8 @@ uniform float uSubsurface;
 uniform float uRTShadowsEnabled;
 uniform vec4 uRTShadowLightIndices;
 uniform sampler2D sRTShadows;
+uniform float uRTReflectionsEnabled;
+uniform sampler2D sRTReflections;
 #endif
 
 uniform sampler2D sMainTex;
@@ -122,6 +124,13 @@ void main() {
     unpackGeometryFeatures(lightmapSample.a, envmapped, shadowsEnabled, fogEnabled, lightmapped);
     environment *= int(envmapped);
 #ifdef R_LIGHTING_MODERN
+    if (uRTReflectionsEnabled > 0.5) {
+        vec4 rtRefl = texelFetch(sRTReflections, ivec2(gl_FragCoord.xy), 0);
+        if (rtRefl.a > 0.001) {
+            float rtWeight = envmapped ? rtRefl.a : (rtRefl.a * smoothstep(0.50, 0.15, roughness) * 0.85);
+            environment = mix(environment, rtRefl.rgb, clamp(rtWeight, 0.0, 1.0));
+        }
+    }
     metallic = unpackGeometryMetallic(lightmapSample.a);
 #endif
 

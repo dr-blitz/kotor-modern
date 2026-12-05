@@ -31,7 +31,10 @@
 #include "reone/game/menupresentation.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/rtshadows.h"
+#include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/types.h"
 #include "reone/graphics/uniforms.h"
+#include "reone/scene/render/pipeline.h"
 
 using namespace reone;
 using namespace reone::graphics;
@@ -307,4 +310,16 @@ TEST(RtShadows, reflection_and_mesh_structs_have_expected_defaults) {
     const RtEvaluateResult evalResult;
     EXPECT_FALSE(evalResult.shadowsTraced);
     EXPECT_FALSE(evalResult.reflectionsTraced);
+
+    const scene::RtShadowInputs sceneInputs;
+    EXPECT_FALSE(sceneInputs.reflections);
+    EXPECT_EQ(glm::vec3(0.0f), sceneInputs.cameraPos);
+    EXPECT_EQ(glm::vec3(0.2f), sceneInputs.worldAmbient);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.view);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.viewProj);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.viewInv);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.viewProjInv);
+
+    EXPECT_STREQ("pbr_rt_history", ShaderProgramId::pbrRtHistory);
+    EXPECT_EQ(27, TextureUnits::rtReflections);
 }
