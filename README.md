@@ -36,18 +36,21 @@ split, zoom, and keyboard navigation, open the
 | **Skin and faces**: subsurface scattering under low sun | ![Classic face shading](docs/media/face-classic.jpg) | ![Modern subsurface face shading](docs/media/face-showcase.jpg) |
 | **Surface relief**: parallax and detail on stone and metal | ![Classic flat surfaces](docs/media/relief-classic.jpg) | ![Modern surface relief](docs/media/relief-showcase.jpg) |
 | **Bounce light**: neon and lamps color the cantina | ![Classic cantina lighting](docs/media/bounce-classic.jpg) | ![Modern colored bounce light](docs/media/bounce-showcase.jpg) |
+| **Alpha foliage & TAA**: stable plains grass without hashed-alpha shimmer | ![Classic plains grass](docs/media/foliage-classic.jpg) | ![Modern TAA plains grass](docs/media/foliage-showcase.jpg) |
+| **HDR particles & saber glow**: lantern spill and blade light in the canopy | ![Classic shadowlands canopy](docs/media/particles-classic.jpg) | ![Modern HDR shadowlands lighting](docs/media/particles-showcase.jpg) |
+| **KOTOR 2 Telos Citadel**: docking bay grates under TAA and PBR relief | ![Classic Telos docking bay](docs/media/k2-telos-classic.jpg) | ![Modern Telos docking bay](docs/media/k2-telos-showcase.jpg) |
 
 ## Features
 
 **Rendering** (the modern lighting profile; classic rendering stays one switch away with `--lighting 0 --pbr 0`)
 
-- HDR pipeline with ACES tone mapping and an exposure control; the levels' baked lighting is kept and tone mapped.
-- Detail normals and parallax relief on level geometry; skin subsurface scattering on characters.
-- Screen-space bounce light (SSGI), SSAO and screen-space reflections.
-- Soft shadows with an adjustable penumbra, contact shadows and cascaded sun shadows.
-- Bloom, FXAA and sharpening.
+- HDR pipeline with ACES tone mapping, clamped auto-exposure (`--auto-exposure`), and baked-vs-dynamic lighting separation so lightmapped rooms keep baked indirect shadows while dynamic lights cast shadows.
+- Temporal Anti-Aliasing (`--taa`, using per-pixel motion vectors and sub-pixel camera jitter) and `1.0–2.0×` internal render scale (`--render-scale`), alongside FXAA and optional source-built NVIDIA DLAA.
+- Detail normals and parallax relief on level geometry, skin subsurface scattering, and data-driven per-texture PBR material overrides (`modern/materials.json`, plus per-mod overlays).
+- Screen-space bounce light (SSGI), SSAO, and screen-space reflections.
+- Soft shadows with adjustable penumbra, contact shadows, cascaded sun shadows, and an opt-in **DXR 1.1 dynamic-light RT shadows** prototype (`--rt-shadows 1` on Windows/DXR 1.1 GPUs via GL ↔ D3D12 interop; see [Phase 3 RT prototype](docs/PHASE3_RT_PROTOTYPE.md)).
+- HDR soft depth-faded particles, dynamic-light particle lighting, saber trails, bloom, adaptive sharpening, and weather (`EnableRain`).
 - Lightsabers and blaster bolts are real dynamic lights: a corridor brightens when a blade ignites.
-- Per-pixel motion vectors are written every frame (used by the optional DLAA build, see below).
 
 **Interface and display**
 
@@ -59,17 +62,16 @@ split, zoom, and keyboard navigation, open the
 
 **Game features**
 
-- **Mod manager:** mods live in their own folders and mount in a chosen order, without copying files into the
-  game directory.
+- **Three-tier mod support** ([docs/MOD_SUPPORT.md](docs/MOD_SUPPORT.md)):
+  - **Tier A (pre-patched installs):** isolated HoloPatcher/TSLPatcher installs; live-verified on KOTOR 2 with **TSLRCM & M4-78EP** and stacked community HD texture packs (`modern/test-tier-a.ps1`).
+  - **Tier B (loose-file mod manager):** mount mods in isolated priority order via `--modsdir` / `--modsfile`, with canonical `ResourceId` collision detection, deterministic intra-mod tie-breaking, crash-proof scanning + fallback, per-mod mount error isolation (`ModStatus::mountError`), `whichres` / `mods explain` resource provenance, and per-mod `materials.json` overlays.
 - **Outfitter:** wear a cosmetic look over the armor you actually have; stats stay on the equipped item.
 - **Console:** the engine console with a command list, plus a Cheats tab whose buttons run registered commands.
 - **Crash reports:** an unhandled crash writes a minidump and register summary to `crashes\` in the working
   directory (the game folder when launched through Steam or GOG).
 - KOTOR 1 and KOTOR 2 (see [Status](#status)).
 
-**Optional DLAA.** NVIDIA DLAA (DLSS anti-aliasing) exists only as an optional source build. It needs an RTX card
-and NVIDIA's own Streamline runtime DLLs, which you download yourself; they are never committed or shipped here.
-See [docs/BUILDING.md](docs/BUILDING.md#optional-dlaa-build).
+**Optional DLAA & DXR prototypes.** NVIDIA DLAA exists as an optional source build (`REONE_STREAMLINE_SDK`) that loads user-supplied NVIDIA Streamline runtime DLLs (never shipped here); see [docs/BUILDING.md](docs/BUILDING.md#optional-dlaa-build). Dynamic-light DXR 1.1 RT shadows (`--rt-shadows 1`) run opt-in on Windows DXR 1.1 hardware by loading `d3d12.dll`/`dxgi.dll` from `System32` directly; see [docs/PHASE3_RT_PROTOTYPE.md](docs/PHASE3_RT_PROTOTYPE.md).
 
 ## Install (Windows 10/11 x64)
 
@@ -123,20 +125,28 @@ Everything else uses the original game's bindings.
 
 ## Status
 
-- **KOTOR 1** is the supported path.
-- **KOTOR 2** starts and plays the early modules; a full playthrough has not been signed off. See
+- **KOTOR 1** is the primary supported path (swoop-race script routines and story checkpoints are tracked in
+  [docs/K1_CHECKPOINTS.md](docs/K1_CHECKPOINTS.md); a full start-to-end playthrough sign-off and K1CP live verification
+  are not yet complete).
+- **KOTOR 2** starts and renders across vanilla areas plus live-verified **TSLRCM & M4-78EP** and stacked HD texture
+  packs ([docs/MOD_SUPPORT.md](docs/MOD_SUPPORT.md)); a full playthrough has not been signed off. See also
   [docs/KOTOR2.md](docs/KOTOR2.md).
 - Not every shipped script routine is implemented (some widescreen-only UI calls and parts of the minigames).
   Original saves work; if a save uses something the engine does not support yet, loading fails with an error
   instead of corrupting your save.
-- There is no MSAA; anti-aliasing is FXAA plus sharpening. On HiDPI/4K displays, pass `--fullresworld` to render
-  the 3D scene at native display pixels instead of upscaling from the logical render size.
+- There is no MSAA; anti-aliasing uses **TAA** (`--taa 1`, default in modern lighting) with optional `1.0–2.0×`
+  internal render scale (`--render-scale`), FXAA (`--fxaa 1`), adaptive sharpening, or optional source-built DLAA. On
+  HiDPI/4K displays, pass `--fullresworld` to render the 3D scene at native display pixels instead of upscaling from
+  the logical render size.
 
 ## Documentation
 
 - [Building from source](docs/BUILDING.md)
 - [Visual benchmark suite](docs/BENCHMARKS.md)
+- [Mod support tiers & compatibility matrix](docs/MOD_SUPPORT.md)
+- [KOTOR 1 story checkpoints](docs/K1_CHECKPOINTS.md)
 - [KOTOR 2 notes](docs/KOTOR2.md)
+- [Phase 3 DXR dynamic-light RT shadows prototype](docs/PHASE3_RT_PROTOTYPE.md)
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 - [Third-party credits and licenses](CREDITS.md), [authors](AUTHORS.md)
 - Engine options: [doc/engine-options.md](doc/engine-options.md); upstream developer notes in [doc/](doc/)
