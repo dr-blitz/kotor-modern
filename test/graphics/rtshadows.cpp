@@ -170,6 +170,30 @@ TEST(RtShadows, options_and_presets_default_rt_shadows_to_false_and_round_trip) 
     EXPECT_NE(std::string::npos, cfg.read().find("rt_shadows=0"));
 }
 
+TEST(RtShadows, options_and_presets_default_rt_reflections_to_false_and_round_trip) {
+    const GraphicsOptions defaults;
+    EXPECT_FALSE(defaults.rtReflections);
+
+    for (QualityPreset preset : {QualityPreset::Low, QualityPreset::Medium, QualityPreset::High}) {
+        GraphicsOptions opts;
+        opts.rtReflections = true;
+        applyQualityPreset(opts, preset);
+        EXPECT_FALSE(opts.rtReflections);
+    }
+
+    TemporaryCfgFile cfg;
+    cfg.write("# kept\n");
+    GraphicsOptions enabled;
+    enabled.rtReflections = true;
+    game::saveGraphicsOptions(cfg.path, enabled);
+    EXPECT_NE(std::string::npos, cfg.read().find("rt_reflections=1"));
+
+    GraphicsOptions disabled;
+    disabled.rtReflections = false;
+    game::saveGraphicsOptions(cfg.path, disabled);
+    EXPECT_NE(std::string::npos, cfg.read().find("rt_reflections=0"));
+}
+
 TEST(RtShadows, ranks_large_multiplier_times_radius_without_float_overflow) {
     const std::vector<RtLightCandidate> candidates {
         {1, glm::vec3(0.0f), 1.0e25f, 1.0e20f, false, false, 1},

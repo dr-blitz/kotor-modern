@@ -105,6 +105,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("contactshadows", value<bool>()->default_value(options->graphics.contactShadows), "modern lighting contact shadows")   //
         ("rt-shadows", value<bool>()->default_value(options->graphics.rtShadows), "modern lighting ray-traced dynamic light shadows (DXR 1.1)") //
         ("rt_shadows", value<bool>()->default_value(options->graphics.rtShadows), "modern lighting ray-traced dynamic light shadows in configuration") //
+        ("rt-reflections", value<bool>()->default_value(options->graphics.rtReflections), "modern lighting selective ray-traced reflections (DXR 1.1)") //
+        ("rt_reflections", value<bool>()->default_value(options->graphics.rtReflections), "modern lighting selective ray-traced reflections in configuration") //
         ("saberlight", value<float>()->default_value(options->graphics.saberLight), "modern lighting lightsaber point light strength, 0 off to 2") //
         ("parallax", value<float>()->default_value(options->graphics.parallax), "modern lighting parallax depth from diffuse textures, 0 off to 1") //
         ("subsurface", value<float>()->default_value(options->graphics.subsurface), "modern lighting skin subsurface scattering, 0 off to 1") //
@@ -274,6 +276,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.contactShadows = vars["contactshadows"].as<bool>();
     options->graphics.rtShadows =
         !vars["rt-shadows"].defaulted() ? vars["rt-shadows"].as<bool>() : vars["rt_shadows"].as<bool>();
+    options->graphics.rtReflections =
+        !vars["rt-reflections"].defaulted() ? vars["rt-reflections"].as<bool>() : vars["rt_reflections"].as<bool>();
     options->graphics.saberLight = vars["saberlight"].as<float>();
     if (!std::isfinite(options->graphics.saberLight)) {
         throw std::invalid_argument("--saberlight must be finite");
@@ -351,6 +355,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
             options->graphics.rtShadows = overrides["rt-shadows"].as<bool>();
         } else if (isSet("rt_shadows")) {
             options->graphics.rtShadows = overrides["rt_shadows"].as<bool>();
+        }
+        if (isSet("rt-reflections")) {
+            options->graphics.rtReflections = overrides["rt-reflections"].as<bool>();
+        } else if (isSet("rt_reflections")) {
+            options->graphics.rtReflections = overrides["rt_reflections"].as<bool>();
         }
         if (isSet("saberlight")) {
             float v = overrides["saberlight"].as<float>();

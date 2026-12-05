@@ -250,3 +250,26 @@ TEST(OptionsParser, reads_rt_shadows_from_command_line_configuration_and_quality
     const auto presetOverride = parseOptions({"engine", "--quality", "high", "--rt-shadows", "1"});
     EXPECT_TRUE(presetOverride->graphics.rtShadows);
 }
+
+TEST(OptionsParser, reads_rt_reflections_from_command_line_configuration_and_quality_override) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    const auto defaults = parseOptions({"engine"});
+    EXPECT_FALSE(defaults->graphics.rtReflections);
+
+    const auto enabledCli = parseOptions({"engine", "--rt-reflections", "1"});
+    EXPECT_TRUE(enabledCli->graphics.rtReflections);
+
+    workingDirectory.writeConfig("rt_reflections=1\n");
+    const auto enabledConfig = parseOptions({"engine"});
+    EXPECT_TRUE(enabledConfig->graphics.rtReflections);
+
+    const auto disabledCli = parseOptions({"engine", "--rt-reflections", "0"});
+    EXPECT_FALSE(disabledCli->graphics.rtReflections);
+
+    const auto presetDefault = parseOptions({"engine", "--quality", "high"});
+    EXPECT_FALSE(presetDefault->graphics.rtReflections);
+
+    const auto presetOverride = parseOptions({"engine", "--quality", "high", "--rt-reflections", "1"});
+    EXPECT_TRUE(presetOverride->graphics.rtReflections);
+}
