@@ -31,7 +31,10 @@
 #include "reone/game/menupresentation.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/rtshadows.h"
+#include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/types.h"
 #include "reone/graphics/uniforms.h"
+#include "reone/scene/render/pipeline.h"
 
 using namespace reone;
 using namespace reone::graphics;
@@ -170,6 +173,30 @@ TEST(RtShadows, options_and_presets_default_rt_shadows_to_false_and_round_trip) 
     EXPECT_NE(std::string::npos, cfg.read().find("rt_shadows=0"));
 }
 
+TEST(RtShadows, options_and_presets_default_rt_reflections_to_false_and_round_trip) {
+    const GraphicsOptions defaults;
+    EXPECT_FALSE(defaults.rtReflections);
+
+    for (QualityPreset preset : {QualityPreset::Low, QualityPreset::Medium, QualityPreset::High}) {
+        GraphicsOptions opts;
+        opts.rtReflections = true;
+        applyQualityPreset(opts, preset);
+        EXPECT_FALSE(opts.rtReflections);
+    }
+
+    TemporaryCfgFile cfg;
+    cfg.write("# kept\n");
+    GraphicsOptions enabled;
+    enabled.rtReflections = true;
+    game::saveGraphicsOptions(cfg.path, enabled);
+    EXPECT_NE(std::string::npos, cfg.read().find("rt_reflections=1"));
+
+    GraphicsOptions disabled;
+    disabled.rtReflections = false;
+    game::saveGraphicsOptions(cfg.path, disabled);
+    EXPECT_NE(std::string::npos, cfg.read().find("rt_reflections=0"));
+}
+
 TEST(RtShadows, ranks_large_multiplier_times_radius_without_float_overflow) {
     const std::vector<RtLightCandidate> candidates {
         {1, glm::vec3(0.0f), 1.0e25f, 1.0e20f, false, false, 1},
@@ -230,10 +257,69 @@ TEST(RtShadows, singleton_handles_missing_context_and_empty_inputs_safely) {
     EXPECT_FALSE(rt.beginFrame(nullptr, glm::ivec2(1280, 720)));
     EXPECT_FALSE(rt.frameActive(glm::ivec2(1280, 720)));
     rt.bindInputs();
+    rt.bindInputs(true);
     EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 0u, {}, {}, {}));
     EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 1u, {RtSelectedLight {0, glm::vec3(0.0f), 5.0f}}, {}, {}));
+
+    RtReflectionParams reflectParams;
+    reflectParams.enabled = true;
+    const RtEvaluateResult emptyRes = rt.evaluateFrame(glm::mat4(1.0f), glm::mat4(1.0f), 0u, {}, {}, {}, RtReflectionParams {});
+    EXPECT_FALSE(emptyRes.shadowsTraced);
+    EXPECT_FALSE(emptyRes.reflectionsTraced);
+
+    const RtEvaluateResult activeRes = rt.evaluateFrame(
+        glm::mat4(1.0f),
+        glm::mat4(1.0f),
+        1u,
+        {RtSelectedLight {0, glm::vec3(0.0f), 5.0f}},
+        {},
+        {},
+        reflectParams);
+    EXPECT_FALSE(activeRes.shadowsTraced);
+    EXPECT_FALSE(activeRes.reflectionsTraced);
+
     EXPECT_EQ(0u, rt.shadowTextureGL());
+    EXPECT_EQ(0u, rt.reflectionTextureGL());
     rt.invalidateScene();
     EXPECT_FALSE(rt.beginFrame(nullptr, glm::ivec2(1280, 720)));
     rt.endFrame();
+}
+
+TEST(RtShadows, reflection_and_mesh_structs_have_expected_defaults) {
+    const RtStaticMeshRef staticRef;
+    EXPECT_EQ(nullptr, staticRef.mesh);
+    EXPECT_EQ(glm::mat4(1.0f), staticRef.transform);
+    EXPECT_EQ(glm::vec3(0.35f, 0.35f, 0.35f), staticRef.baseColor);
+    EXPECT_EQ(glm::vec3(0.0f), staticRef.emissive);
+
+    const RtDynamicMeshData dynamicMesh;
+    EXPECT_TRUE(dynamicMesh.positions.empty());
+    EXPECT_TRUE(dynamicMesh.indices.empty());
+    EXPECT_EQ(glm::mat4(1.0f), dynamicMesh.transform);
+    EXPECT_EQ(glm::vec3(0.35f, 0.35f, 0.35f), dynamicMesh.baseColor);
+    EXPECT_EQ(glm::vec3(0.0f), dynamicMesh.emissive);
+
+    const RtReflectionParams params;
+    EXPECT_FALSE(params.enabled);
+    EXPECT_FALSE(params.hasLitHistory);
+    EXPECT_EQ(glm::vec3(0.0f), params.cameraPos);
+    EXPECT_EQ(glm::vec3(0.2f), params.worldAmbient);
+    EXPECT_EQ(glm::mat4(1.0f), params.prevView);
+    EXPECT_EQ(glm::mat4(1.0f), params.prevViewProj);
+
+    const RtEvaluateResult evalResult;
+    EXPECT_FALSE(evalResult.shadowsTraced);
+    EXPECT_FALSE(evalResult.reflectionsTraced);
+
+    const scene::RtShadowInputs sceneInputs;
+    EXPECT_FALSE(sceneInputs.reflections);
+    EXPECT_EQ(glm::vec3(0.0f), sceneInputs.cameraPos);
+    EXPECT_EQ(glm::vec3(0.2f), sceneInputs.worldAmbient);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.view);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.viewProj);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.viewInv);
+    EXPECT_EQ(glm::mat4(1.0f), sceneInputs.viewProjInv);
+
+    EXPECT_STREQ("pbr_rt_history", ShaderProgramId::pbrRtHistory);
+    EXPECT_EQ(27, TextureUnits::rtReflections);
 }

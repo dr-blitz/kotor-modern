@@ -68,6 +68,8 @@ glm::vec4 rtShadowLightIndices(const std::vector<RtSelectedLight> &lights);
 struct RtStaticMeshRef {
     const Mesh *mesh {nullptr};
     glm::mat4 transform {1.0f};
+    glm::vec3 baseColor {0.35f, 0.35f, 0.35f};
+    glm::vec3 emissive {0.0f};
 };
 
 /** Deformed/dynamic mesh vertex and index payload for per-frame BLAS updates. */
@@ -75,6 +77,24 @@ struct RtDynamicMeshData {
     std::vector<glm::vec3> positions;
     std::vector<uint16_t> indices;
     glm::mat4 transform {1.0f};
+    glm::vec3 baseColor {0.35f, 0.35f, 0.35f};
+    glm::vec3 emissive {0.0f};
+};
+
+/** Per-frame settings for the shared DXR 1.1 selective reflection pass. */
+struct RtReflectionParams {
+    bool enabled {false};
+    bool hasLitHistory {false};
+    glm::vec3 cameraPos {0.0f};
+    glm::vec3 worldAmbient {0.2f};
+    glm::mat4 prevView {1.0f};
+    glm::mat4 prevViewProj {1.0f};
+};
+
+/** Per-pass completion flags returned by RtShadows::evaluateFrame(). */
+struct RtEvaluateResult {
+    bool shadowsTraced {false};
+    bool reflectionsTraced {false};
 };
 
 /**
@@ -100,7 +120,16 @@ public:
     bool frameActive(const glm::ivec2 &size) const { return _frame && _size == size && !_failed; }
 
     /** Binds shared GL inputs before scene depth/normal extraction. */
-    void bindInputs();
+    void bindInputs(bool includeLitHistory = false);
+
+    /** Evaluates the RT shadow mask and/or selective reflection pass for the current frame. */
+    RtEvaluateResult evaluateFrame(const glm::mat4 &viewInv,
+                                   const glm::mat4 &viewProjInv,
+                                   uint32_t frameIndex,
+                                   const std::vector<RtSelectedLight> &lights,
+                                   const std::vector<RtStaticMeshRef> &staticMeshes,
+                                   const std::vector<RtDynamicMeshData> &dynamicMeshes,
+                                   const RtReflectionParams &reflections);
 
     /** Evaluates the RT shadow mask for the selected dynamic point lights. */
     bool evaluate(const glm::mat4 &viewInv,
@@ -112,6 +141,9 @@ public:
 
     /** GL texture handle containing the packed RT shadow mask, or 0 when inactive. */
     uint32_t shadowTextureGL() const;
+
+    /** GL texture handle containing the RT reflection pass output, or 0 when inactive. */
+    uint32_t reflectionTextureGL() const;
 
     void endFrame() { _frame = false; }
 

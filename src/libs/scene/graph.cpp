@@ -549,8 +549,10 @@ static void collectRtShadowCasters(const std::vector<MeshSceneNode *> &meshes, R
             triMesh->mesh->vertices().empty() || triMesh->mesh->faces().empty()) {
             continue;
         }
+        const glm::vec3 baseColor = glm::clamp(triMesh->diffuse * 0.45f, glm::vec3(0.0f), glm::vec3(1.0f));
+        const glm::vec3 emissive = glm::max(node->selfIllumColor(), glm::vec3(0.0f));
         if (!modelNode.isSkinMesh()) {
-            inputs.staticMeshes.push_back(RtStaticMeshRef {triMesh->mesh.get(), node->absoluteTransform()});
+            inputs.staticMeshes.push_back(RtStaticMeshRef {triMesh->mesh.get(), node->absoluteTransform(), baseColor, emissive});
             continue;
         }
         RtDynamicMeshData dynamic;
@@ -560,6 +562,8 @@ static void collectRtShadowCasters(const std::vector<MeshSceneNode *> &meshes, R
             dynamic.indices.insert(dynamic.indices.end(), face.vertices.begin(), face.vertices.end());
         }
         dynamic.transform = node->absoluteTransform();
+        dynamic.baseColor = baseColor;
+        dynamic.emissive = emissive;
         inputs.dynamicMeshes.push_back(std::move(dynamic));
     }
 }
@@ -617,11 +621,13 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 _frameEffects.taa = true;
             }
         }
-        // RT shadows trace the dynamic lights written to the globals below, by their shader light index.
-        const bool rtShadows = _graphicsOpt.pbr && _graphicsOpt.lighting == 1 && _graphicsOpt.rtShadows && _name == "main" &&
-                               dim.x > 0 && dim.y > 0 && RtShadows::instance().available();
+        // RT shadows/reflections trace the dynamic lights written to the globals below, by their shader light index.
+        const bool rtShadowsOpt = _graphicsOpt.rtShadows;
+        const bool rtReflectionsOpt = _graphicsOpt.rtReflections;
+        const bool rtEnabled = _graphicsOpt.pbr && _graphicsOpt.lighting == 1 && (rtShadowsOpt || rtReflectionsOpt) &&
+                               _name == "main" && dim.x > 0 && dim.y > 0 && RtShadows::instance().available();
         std::vector<RtLightCandidate> rtCandidates;
-        _graphicsSvc.uniforms.setGlobals([this, &camera, &projection, &projectionInv, rtShadows, &rtCandidates](auto &globals) {
+        _graphicsSvc.uniforms.setGlobals([this, &camera, &projection, &projectionInv, rtEnabled, rtShadowsOpt, &rtCandidates](auto &globals) {
             globals.projection = projection;
             globals.projectionInv = projectionInv;
             globals.cameraViewProjection = camera->projection() * camera->view();
@@ -646,7 +652,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 }
                 light.dynamicType = dynamicType;
             }
-            if (rtShadows) {
+            if (rtEnabled && rtShadowsOpt) {
                 rtCandidates = rtLightCandidates(globals.lights, globals.numLights);
             }
             if (hasShadowLight()) {
@@ -672,13 +678,20 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                                        : glm::vec4(fogColor(), 1.0f);
             }
         });
-        if (rtShadows) {
+        if (rtEnabled) {
             RtShadowInputs inputs;
-            inputs.lights = selectRtShadowLights(rtCandidates, camera->position());
-            if (!inputs.lights.empty() && RtShadows::instance().beginFrame(this, dim)) {
+            if (rtShadowsOpt) {
+                inputs.lights = selectRtShadowLights(rtCandidates, camera->position());
+            }
+            inputs.reflections = rtReflectionsOpt;
+            if ((!inputs.lights.empty() || inputs.reflections) && RtShadows::instance().beginFrame(this, dim)) {
                 // The un-jittered camera: the jitter is a sub-pixel offset for drawing only.
+                inputs.view = camera->view();
+                inputs.viewProj = camera->projection() * camera->view();
                 inputs.viewInv = camera->viewInv();
-                inputs.viewProjInv = glm::inverse(camera->projection() * camera->view());
+                inputs.viewProjInv = glm::inverse(inputs.viewProj);
+                inputs.cameraPos = camera->position();
+                inputs.worldAmbient = ambientLightColor();
                 collectRtShadowCasters(_opaqueMeshes, inputs);
                 _frameEffects.rtShadows = std::move(inputs);
             }

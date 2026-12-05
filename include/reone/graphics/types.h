@@ -196,6 +196,7 @@ struct TextureUnits {
     static constexpr int autoExposure = 24;
     static constexpr int taaHistory = 25;
     static constexpr int rtShadows = 26;
+    static constexpr int rtReflections = 27;
 };
 
 // MDL

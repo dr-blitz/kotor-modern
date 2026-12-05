@@ -41,6 +41,7 @@
 #include <dxgi1_4.h>
 
 #include "reone/graphics/mesh.h"
+#include "rtreflections_cs.h"
 #include "rtshadows_cs.h"
 
 #endif
@@ -185,17 +186,27 @@ bool RtShadows::beginFrame(const void *, const glm::ivec2 &) {
     _frame = false;
     return false;
 }
-void RtShadows::bindInputs() {}
+void RtShadows::bindInputs(bool) {}
 void RtShadows::invalidateScene() {}
-bool RtShadows::evaluate(const glm::mat4 &,
-                         const glm::mat4 &,
-                         uint32_t,
-                         const std::vector<RtSelectedLight> &,
-                         const std::vector<RtStaticMeshRef> &,
-                         const std::vector<RtDynamicMeshData> &) {
-    return false;
+RtEvaluateResult RtShadows::evaluateFrame(const glm::mat4 &,
+                                          const glm::mat4 &,
+                                          uint32_t,
+                                          const std::vector<RtSelectedLight> &,
+                                          const std::vector<RtStaticMeshRef> &,
+                                          const std::vector<RtDynamicMeshData> &,
+                                          const RtReflectionParams &) {
+    return {};
+}
+bool RtShadows::evaluate(const glm::mat4 &viewInv,
+                         const glm::mat4 &viewProjInv,
+                         uint32_t frameIndex,
+                         const std::vector<RtSelectedLight> &lights,
+                         const std::vector<RtStaticMeshRef> &staticMeshes,
+                         const std::vector<RtDynamicMeshData> &dynamicMeshes) {
+    return evaluateFrame(viewInv, viewProjInv, frameIndex, lights, staticMeshes, dynamicMeshes, RtReflectionParams {}).shadowsTraced;
 }
 uint32_t RtShadows::shadowTextureGL() const { return 0; }
+uint32_t RtShadows::reflectionTextureGL() const { return 0; }
 
 #else
 
@@ -313,6 +324,25 @@ struct RtShadowConstants {
 };
 static_assert(sizeof(RtShadowConstants) == 208);
 
+struct RtReflectionConstants {
+    glm::mat4 invViewProj {1.0f};
+    glm::mat4 viewInv {1.0f};
+    glm::mat4 prevViewProj {1.0f};
+    glm::mat4 prevView {1.0f};
+    glm::vec4 cameraPos {0.0f};
+    glm::vec4 worldAmbient {0.2f, 0.2f, 0.2f, 0.0f};
+    uint32_t size[2] {0, 0};
+    uint32_t frameIndex {0};
+    uint32_t instanceCount {0};
+};
+static_assert(sizeof(RtReflectionConstants) == 304);
+
+struct RtInstanceMaterial {
+    glm::vec4 baseColor {0.35f, 0.35f, 0.35f, 1.0f};
+    glm::vec4 emissive {0.0f};
+};
+static_assert(sizeof(RtInstanceMaterial) == 32);
+
 struct PendingBlasBuild {
     D3D12_RAYTRACING_GEOMETRY_DESC geomDesc {};
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs {};
@@ -351,11 +381,13 @@ struct RtShadows::Impl {
 
     ID3D12RootSignature *rootSignature {nullptr};
     ID3D12PipelineState *pso {nullptr};
+    ID3D12RootSignature *reflectRootSignature {nullptr};
+    ID3D12PipelineState *reflectPso {nullptr};
     ID3D12DescriptorHeap *srvUavHeap {nullptr};
     UINT descriptorIncrement {0};
 
-    // depthIn (R32F), normalIn (RGBA16F), shadowOut (RGBA8)
-    SharedImage images[3];
+    // depthIn (R32F), normalIn (RGBA16F), shadowOut (RGBA8), litHistoryIn (RGBA16F), reflectOut (RGBA16F)
+    SharedImage images[5];
     GLuint fbInputs {0};
     bool sized {false};
 
@@ -365,6 +397,8 @@ struct RtShadows::Impl {
     std::unordered_map<StaticMeshKey, ID3D12Resource *, StaticMeshKeyHash> staticBlasCache;
     std::vector<ID3D12Resource *> pendingReleases[kSlots];
     GrowBuffer cbuffer[kSlots];
+    GrowBuffer reflectCbuffer[kSlots];
+    GrowBuffer instanceMaterialsBuf[kSlots];
     GrowBuffer instanceBuf[kSlots];
     GrowBuffer tlas[kSlots];
     GrowBuffer scratch[kSlots];
@@ -506,6 +540,8 @@ void RtShadows::Impl::destroy() {
     for (int i = 0; i < kSlots; ++i) {
         releasePending(i);
         releaseGrowBuffer(cbuffer[i]);
+        releaseGrowBuffer(reflectCbuffer[i]);
+        releaseGrowBuffer(instanceMaterialsBuf[i]);
         releaseGrowBuffer(instanceBuf[i]);
         releaseGrowBuffer(tlas[i]);
         releaseGrowBuffer(scratch[i]);
@@ -516,6 +552,8 @@ void RtShadows::Impl::destroy() {
         dynamicBlas[i].clear();
     }
     release(srvUavHeap);
+    release(reflectPso);
+    release(reflectRootSignature);
     release(pso);
     release(rootSignature);
     release(list);
@@ -695,66 +733,128 @@ bool RtShadows::start() {
         return abortStart("OpenGL did not import the D3D12 fence");
     }
 
-    // Root signature: b0 CBV, t0 TLAS SRV, descriptor table (t1..t2 SRVs, u0 UAV).
-    D3D12_DESCRIPTOR_RANGE ranges[2] {};
-    ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    ranges[0].NumDescriptors = 2;
-    ranges[0].BaseShaderRegister = 1;
-    ranges[0].RegisterSpace = 0;
-    ranges[0].OffsetInDescriptorsFromTableStart = 0;
-
-    ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
-    ranges[1].NumDescriptors = 1;
-    ranges[1].BaseShaderRegister = 0;
-    ranges[1].RegisterSpace = 0;
-    ranges[1].OffsetInDescriptorsFromTableStart = 2;
-
-    D3D12_ROOT_PARAMETER params[3] {};
-    params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-    params[0].Descriptor.ShaderRegister = 0;
-    params[0].Descriptor.RegisterSpace = 0;
-    params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-    params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
-    params[1].Descriptor.ShaderRegister = 0;
-    params[1].Descriptor.RegisterSpace = 0;
-    params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-    params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    params[2].DescriptorTable.NumDescriptorRanges = 2;
-    params[2].DescriptorTable.pDescriptorRanges = ranges;
-    params[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-    D3D12_ROOT_SIGNATURE_DESC rootDesc {};
-    rootDesc.NumParameters = 3;
-    rootDesc.pParameters = params;
-    rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
-
-    ID3DBlob *sigBlob = nullptr;
-    ID3DBlob *errBlob = nullptr;
-    hr = d3d12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &sigBlob, &errBlob);
-    release(errBlob);
-    if (FAILED(hr) || !sigBlob) {
+    auto createComputePass = [&](const D3D12_ROOT_SIGNATURE_DESC &rootDesc,
+                               const void *bytecode,
+                               SIZE_T bytecodeSize,
+                               ID3D12RootSignature *&outRootSig,
+                               ID3D12PipelineState *&outPso,
+                               const char *label) -> bool {
+        ID3DBlob *sigBlob = nullptr;
+        ID3DBlob *errBlob = nullptr;
+        hr = d3d12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &sigBlob, &errBlob);
+        release(errBlob);
+        if (FAILED(hr) || !sigBlob) {
+            release(sigBlob);
+            return abortStart(std::string("the ") + label + " root signature could not be serialized");
+        }
+        hr = d.device->CreateRootSignature(0, sigBlob->GetBufferPointer(), sigBlob->GetBufferSize(), IID_PPV_ARGS(&outRootSig));
         release(sigBlob);
-        return abortStart("the RT shadows root signature could not be serialized");
-    }
-    hr = d.device->CreateRootSignature(0, sigBlob->GetBufferPointer(), sigBlob->GetBufferSize(), IID_PPV_ARGS(&d.rootSignature));
-    release(sigBlob);
-    if (FAILED(hr)) {
-        return abortStart("the RT shadows root signature was not created (" + hex(hr) + ")");
+        if (FAILED(hr)) {
+            return abortStart(std::string("the ") + label + " root signature was not created (" + hex(hr) + ")");
+        }
+
+        D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc {};
+        psoDesc.pRootSignature = outRootSig;
+        psoDesc.CS.pShaderBytecode = bytecode;
+        psoDesc.CS.BytecodeLength = bytecodeSize;
+        hr = d.device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&outPso));
+        if (FAILED(hr)) {
+            return abortStart(std::string("the ") + label + " compute PSO was not created (" + hex(hr) + ")");
+        }
+        return true;
+    };
+
+    // Shadows root signature: b0 CBV, t0 TLAS SRV, descriptor table (t1..t2 SRVs, u0 UAV).
+    D3D12_DESCRIPTOR_RANGE shadowRanges[2] {};
+    shadowRanges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    shadowRanges[0].NumDescriptors = 2;
+    shadowRanges[0].BaseShaderRegister = 1;
+    shadowRanges[0].RegisterSpace = 0;
+    shadowRanges[0].OffsetInDescriptorsFromTableStart = 0;
+
+    shadowRanges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    shadowRanges[1].NumDescriptors = 1;
+    shadowRanges[1].BaseShaderRegister = 0;
+    shadowRanges[1].RegisterSpace = 0;
+    shadowRanges[1].OffsetInDescriptorsFromTableStart = 2;
+
+    D3D12_ROOT_PARAMETER shadowParams[3] {};
+    shadowParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    shadowParams[0].Descriptor.ShaderRegister = 0;
+    shadowParams[0].Descriptor.RegisterSpace = 0;
+    shadowParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    shadowParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    shadowParams[1].Descriptor.ShaderRegister = 0;
+    shadowParams[1].Descriptor.RegisterSpace = 0;
+    shadowParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    shadowParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    shadowParams[2].DescriptorTable.NumDescriptorRanges = 2;
+    shadowParams[2].DescriptorTable.pDescriptorRanges = shadowRanges;
+    shadowParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    D3D12_ROOT_SIGNATURE_DESC shadowRootDesc {};
+    shadowRootDesc.NumParameters = 3;
+    shadowRootDesc.pParameters = shadowParams;
+    shadowRootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+
+    if (!createComputePass(shadowRootDesc, kRtShadowsCSBytecode, sizeof(kRtShadowsCSBytecode), d.rootSignature, d.pso, "RT shadows")) {
+        return false;
     }
 
-    D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc {};
-    psoDesc.pRootSignature = d.rootSignature;
-    psoDesc.CS.pShaderBytecode = kRtShadowsCSBytecode;
-    psoDesc.CS.BytecodeLength = sizeof(kRtShadowsCSBytecode);
-    hr = d.device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&d.pso));
-    if (FAILED(hr)) {
-        return abortStart("the RT shadows compute PSO was not created (" + hex(hr) + ")");
+    // Reflections root signature: b0 CBV, t0 TLAS SRV, t4 materials SRV, table (t1..t2, t3 SRVs, u1 UAV).
+    D3D12_DESCRIPTOR_RANGE reflectRanges[3] {};
+    reflectRanges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    reflectRanges[0].NumDescriptors = 2;
+    reflectRanges[0].BaseShaderRegister = 1;
+    reflectRanges[0].RegisterSpace = 0;
+    reflectRanges[0].OffsetInDescriptorsFromTableStart = 0;
+
+    reflectRanges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    reflectRanges[1].NumDescriptors = 1;
+    reflectRanges[1].BaseShaderRegister = 3;
+    reflectRanges[1].RegisterSpace = 0;
+    reflectRanges[1].OffsetInDescriptorsFromTableStart = 3;
+
+    reflectRanges[2].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    reflectRanges[2].NumDescriptors = 1;
+    reflectRanges[2].BaseShaderRegister = 1;
+    reflectRanges[2].RegisterSpace = 0;
+    reflectRanges[2].OffsetInDescriptorsFromTableStart = 4;
+
+    D3D12_ROOT_PARAMETER reflectParams[4] {};
+    reflectParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    reflectParams[0].Descriptor.ShaderRegister = 0;
+    reflectParams[0].Descriptor.RegisterSpace = 0;
+    reflectParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    reflectParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    reflectParams[1].Descriptor.ShaderRegister = 0;
+    reflectParams[1].Descriptor.RegisterSpace = 0;
+    reflectParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    reflectParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    reflectParams[2].Descriptor.ShaderRegister = 4;
+    reflectParams[2].Descriptor.RegisterSpace = 0;
+    reflectParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    reflectParams[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    reflectParams[3].DescriptorTable.NumDescriptorRanges = 3;
+    reflectParams[3].DescriptorTable.pDescriptorRanges = reflectRanges;
+    reflectParams[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    D3D12_ROOT_SIGNATURE_DESC reflectRootDesc {};
+    reflectRootDesc.NumParameters = 4;
+    reflectRootDesc.pParameters = reflectParams;
+    reflectRootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+
+    if (!createComputePass(reflectRootDesc, kRtReflectionsCSBytecode, sizeof(kRtReflectionsCSBytecode), d.reflectRootSignature, d.reflectPso, "RT reflections")) {
+        return false;
     }
 
     D3D12_DESCRIPTOR_HEAP_DESC heapDesc {};
-    heapDesc.NumDescriptors = 3;
+    heapDesc.NumDescriptors = 5;
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     hr = d.device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&d.srvUavHeap));
@@ -780,7 +880,9 @@ bool RtShadows::ensureSize(const glm::ivec2 &size) {
     std::string error;
     bool ok = d.createImage(d.images[0], DXGI_FORMAT_R32_FLOAT, GL_R32F, size, false, error) &&
               d.createImage(d.images[1], DXGI_FORMAT_R16G16B16A16_FLOAT, GL_RGBA16F, size, false, error) &&
-              d.createImage(d.images[2], DXGI_FORMAT_R8G8B8A8_UNORM, GL_RGBA8, size, true, error);
+              d.createImage(d.images[2], DXGI_FORMAT_R8G8B8A8_UNORM, GL_RGBA8, size, true, error) &&
+              d.createImage(d.images[3], DXGI_FORMAT_R16G16B16A16_FLOAT, GL_RGBA16F, size, false, error) &&
+              d.createImage(d.images[4], DXGI_FORMAT_R16G16B16A16_FLOAT, GL_RGBA16F, size, true, error);
     if (ok) {
         GLint prevDrawFbo = 0;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDrawFbo);
@@ -788,6 +890,7 @@ bool RtShadows::ensureSize(const glm::ivec2 &size) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, d.fbInputs);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, d.images[0].texture, 0);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, d.images[1].texture, 0);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, d.images[3].texture, 0);
         ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(prevDrawFbo));
         if (!ok) {
@@ -802,26 +905,28 @@ bool RtShadows::ensureSize(const glm::ivec2 &size) {
 
     D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = d.srvUavHeap->GetCPUDescriptorHandleForHeapStart();
 
-    D3D12_SHADER_RESOURCE_VIEW_DESC depthSrv {};
-    depthSrv.Format = DXGI_FORMAT_R32_FLOAT;
-    depthSrv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    depthSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    depthSrv.Texture2D.MipLevels = 1;
-    d.device->CreateShaderResourceView(d.images[0].resource, &depthSrv, cpuHandle);
+    auto createSrv2D = [&](ID3D12Resource *res, DXGI_FORMAT format) {
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv {};
+        srv.Format = format;
+        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Texture2D.MipLevels = 1;
+        d.device->CreateShaderResourceView(res, &srv, cpuHandle);
+        cpuHandle.ptr += d.descriptorIncrement;
+    };
+    auto createUav2D = [&](ID3D12Resource *res, DXGI_FORMAT format) {
+        D3D12_UNORDERED_ACCESS_VIEW_DESC uav {};
+        uav.Format = format;
+        uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+        d.device->CreateUnorderedAccessView(res, nullptr, &uav, cpuHandle);
+        cpuHandle.ptr += d.descriptorIncrement;
+    };
 
-    cpuHandle.ptr += d.descriptorIncrement;
-    D3D12_SHADER_RESOURCE_VIEW_DESC normalSrv {};
-    normalSrv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    normalSrv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    normalSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    normalSrv.Texture2D.MipLevels = 1;
-    d.device->CreateShaderResourceView(d.images[1].resource, &normalSrv, cpuHandle);
-
-    cpuHandle.ptr += d.descriptorIncrement;
-    D3D12_UNORDERED_ACCESS_VIEW_DESC shadowUav {};
-    shadowUav.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    shadowUav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-    d.device->CreateUnorderedAccessView(d.images[2].resource, nullptr, &shadowUav, cpuHandle);
+    createSrv2D(d.images[0].resource, DXGI_FORMAT_R32_FLOAT);
+    createSrv2D(d.images[1].resource, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    createUav2D(d.images[2].resource, DXGI_FORMAT_R8G8B8A8_UNORM);
+    createSrv2D(d.images[3].resource, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    createUav2D(d.images[4].resource, DXGI_FORMAT_R16G16B16A16_FLOAT);
 
     d.sized = true;
     _size = size;
@@ -854,28 +959,31 @@ void RtShadows::invalidateScene() {
     }
 }
 
-void RtShadows::bindInputs() {
+void RtShadows::bindInputs(bool includeLitHistory) {
     if (!_impl || !_frame || _failed) {
         return;
     }
     auto &d = *_impl;
-    const GLenum targets[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    const GLenum targets[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, d.fbInputs);
-    glDrawBuffers(2, targets);
+    glDrawBuffers(includeLitHistory ? 3 : 2, targets);
 }
 
-bool RtShadows::evaluate(const glm::mat4 &viewInv,
-                         const glm::mat4 &viewProjInv,
-                         uint32_t frameIndex,
-                         const std::vector<RtSelectedLight> &lights,
-                         const std::vector<RtStaticMeshRef> &staticMeshes,
-                         const std::vector<RtDynamicMeshData> &dynamicMeshes) {
-    if (!_impl || !_frame || _failed || lights.empty()) {
-        return false;
+RtEvaluateResult RtShadows::evaluateFrame(const glm::mat4 &viewInv,
+                                          const glm::mat4 &viewProjInv,
+                                          uint32_t frameIndex,
+                                          const std::vector<RtSelectedLight> &lights,
+                                          const std::vector<RtStaticMeshRef> &staticMeshes,
+                                          const std::vector<RtDynamicMeshData> &dynamicMeshes,
+                                          const RtReflectionParams &reflections) {
+    const bool runShadows = !lights.empty();
+    const bool runReflections = reflections.enabled;
+    if (!_impl || !_frame || _failed || (!runShadows && !runReflections)) {
+        return {};
     }
     auto &d = *_impl;
     if (!d.sized || _size.x <= 0 || _size.y <= 0) {
-        return false;
+        return {};
     }
 
     std::vector<const RtStaticMeshRef *> validStatic;
@@ -895,40 +1003,48 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
     }
 
     if (validStatic.empty() && validDynamic.empty()) {
-        return false;
+        return {};
     }
 
     const int slot = d.slot++ % kSlots;
     if (!d.waitFence(d.slotFence[slot])) {
         fail("the D3D12 fence wait timed out or the device was removed");
-        return false;
+        return {};
     }
     d.releasePending(slot);
 
     if (d.staticBlasCache.size() > kMaxStaticBlasCache) {
         if (!d.waitIdle()) {
             fail("the D3D12 fence wait timed out or the device was removed");
-            return false;
+            return {};
         }
         d.clearStaticBlasCache();
     }
 
     std::vector<PendingBlasBuild> pendingBuilds;
     std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances;
-    instances.reserve(validStatic.size() + validDynamic.size());
+    std::vector<RtInstanceMaterial> instanceMaterials;
+    const std::size_t maxInstances = validStatic.size() + validDynamic.size();
+    instances.reserve(maxInstances);
+    instanceMaterials.reserve(maxInstances);
     UINT64 blasScratchTotal = 0;
 
-    auto appendInstance = [&instances](const glm::mat4 &transform, D3D12_GPU_VIRTUAL_ADDRESS blasAddress) {
+    auto appendInstance = [&instances, &instanceMaterials](const glm::mat4 &transform,
+                                                           D3D12_GPU_VIRTUAL_ADDRESS blasAddress,
+                                                           const glm::vec3 &baseColor,
+                                                           const glm::vec3 &emissive) {
         D3D12_RAYTRACING_INSTANCE_DESC desc {};
         for (int r = 0; r < 3; ++r) {
             for (int c = 0; c < 4; ++c) {
                 desc.Transform[r][c] = transform[c][r];
             }
         }
+        desc.InstanceID = static_cast<UINT>(instances.size()) & 0xFFFFFFu;
         desc.InstanceMask = 0xFF;
         desc.Flags = D3D12_RAYTRACING_INSTANCE_FLAG_NONE;
         desc.AccelerationStructure = blasAddress;
         instances.push_back(desc);
+        instanceMaterials.push_back(RtInstanceMaterial {glm::vec4(baseColor, 1.0f), glm::vec4(emissive, 0.0f)});
     };
 
     for (const RtStaticMeshRef *ref : validStatic) {
@@ -946,14 +1062,14 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
             ID3D12Resource *uploadBuf = nullptr;
             if (!createBuffer(d.device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, uploadBuf)) {
                 fail("failed to allocate static RT mesh upload buffer");
-                return false;
+                return {};
             }
             d.pendingReleases[slot].push_back(uploadBuf);
 
             void *mapped = nullptr;
             if (FAILED(uploadBuf->Map(0, nullptr, &mapped))) {
                 fail("failed to map static RT mesh upload buffer");
-                return false;
+                return {};
             }
             auto *dstPos = static_cast<glm::vec3 *>(mapped);
             for (const auto &v : verts) {
@@ -991,7 +1107,7 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
             ID3D12Resource *blasRes = nullptr;
             if (!createBuffer(d.device, blasSize, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, blasRes)) {
                 fail("failed to allocate static RT BLAS");
-                return false;
+                return {};
             }
 
             build.dest = blasRes;
@@ -1003,7 +1119,7 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
             pendingBuilds.push_back(build);
         }
 
-        appendInstance(ref->transform, it->second->GetGPUVirtualAddress());
+        appendInstance(ref->transform, it->second->GetGPUVirtualAddress(), ref->baseColor, ref->emissive);
     }
 
     if (!validDynamic.empty()) {
@@ -1014,7 +1130,7 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
         }
         if (!ensureBuffer(d.device, d.dynamicUpload[slot], totalDynUpload, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, d.pendingReleases[slot], true)) {
             fail("failed to allocate dynamic RT mesh upload buffer");
-            return false;
+            return {};
         }
         if (d.dynamicBlas[slot].size() < validDynamic.size()) {
             d.dynamicBlas[slot].resize(validDynamic.size());
@@ -1060,7 +1176,7 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
             const UINT64 blasSize = alignUp(std::max<UINT64>(prebuild.ResultDataMaxSizeInBytes, 256ULL), 256ULL);
             if (!ensureBuffer(d.device, d.dynamicBlas[slot][i], blasSize, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, d.pendingReleases[slot], false)) {
                 fail("failed to allocate dynamic RT BLAS");
-                return false;
+                return {};
             }
 
             build.dest = d.dynamicBlas[slot][i].resource;
@@ -1069,14 +1185,14 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
             blasScratchTotal += build.scratchSize;
 
             pendingBuilds.push_back(build);
-            appendInstance(dyn->transform, d.dynamicBlas[slot][i].resource->GetGPUVirtualAddress());
+            appendInstance(dyn->transform, d.dynamicBlas[slot][i].resource->GetGPUVirtualAddress(), dyn->baseColor, dyn->emissive);
         }
     }
 
     const UINT64 instanceBytes = static_cast<UINT64>(instances.size()) * sizeof(D3D12_RAYTRACING_INSTANCE_DESC);
     if (!ensureBuffer(d.device, d.instanceBuf[slot], instanceBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, d.pendingReleases[slot], true)) {
         fail("failed to allocate RT instance buffer");
-        return false;
+        return {};
     }
     std::memcpy(d.instanceBuf[slot].mapped, instances.data(), instanceBytes);
 
@@ -1093,36 +1209,66 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
     const UINT64 tlasSize = alignUp(std::max<UINT64>(tlasPrebuild.ResultDataMaxSizeInBytes, 256ULL), 256ULL);
     if (!ensureBuffer(d.device, d.tlas[slot], tlasSize, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, d.pendingReleases[slot], false)) {
         fail("failed to allocate RT TLAS");
-        return false;
+        return {};
     }
 
     const UINT64 tlasScratchSize = alignUp(std::max<UINT64>(tlasPrebuild.ScratchDataSizeInBytes, 256ULL), 256ULL);
     const UINT64 neededScratch = std::max<UINT64>({blasScratchTotal, tlasScratchSize, 256ULL});
     if (!ensureBuffer(d.device, d.scratch[slot], neededScratch, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, d.pendingReleases[slot], false)) {
         fail("failed to allocate RT scratch buffer");
-        return false;
+        return {};
     }
 
-    if (!ensureBuffer(d.device, d.cbuffer[slot], 256ULL, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, d.pendingReleases[slot], true)) {
-        fail("failed to allocate RT constant buffer");
-        return false;
+    if (runShadows) {
+        if (!ensureBuffer(d.device, d.cbuffer[slot], 256ULL, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, d.pendingReleases[slot], true)) {
+            fail("failed to allocate RT constant buffer");
+            return {};
+        }
+
+        RtShadowConstants constants {};
+        constants.invViewProj = viewProjInv;
+        constants.viewInv = viewInv;
+        constants.size[0] = static_cast<uint32_t>(_size.x);
+        constants.size[1] = static_cast<uint32_t>(_size.y);
+        constants.lightCount = static_cast<uint32_t>(std::min<std::size_t>(lights.size(), kMaxRtShadowLights));
+        constants.frameIndex = frameIndex;
+        for (uint32_t i = 0; i < constants.lightCount; ++i) {
+            constants.lightPosRadius[i] = glm::vec4(lights[i].position, lights[i].radius);
+        }
+        std::memcpy(d.cbuffer[slot].mapped, &constants, sizeof(constants));
     }
 
-    RtShadowConstants constants {};
-    constants.invViewProj = viewProjInv;
-    constants.viewInv = viewInv;
-    constants.size[0] = static_cast<uint32_t>(_size.x);
-    constants.size[1] = static_cast<uint32_t>(_size.y);
-    constants.lightCount = static_cast<uint32_t>(std::min<std::size_t>(lights.size(), kMaxRtShadowLights));
-    constants.frameIndex = frameIndex;
-    for (uint32_t i = 0; i < constants.lightCount; ++i) {
-        constants.lightPosRadius[i] = glm::vec4(lights[i].position, lights[i].radius);
+    if (runReflections) {
+        const UINT64 matBytes = static_cast<UINT64>(instanceMaterials.size()) * sizeof(RtInstanceMaterial);
+        if (!ensureBuffer(d.device, d.instanceMaterialsBuf[slot], matBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, d.pendingReleases[slot], true)) {
+            fail("failed to allocate RT instance materials buffer");
+            return {};
+        }
+        std::memcpy(d.instanceMaterialsBuf[slot].mapped, instanceMaterials.data(), matBytes);
+
+        const UINT64 reflectCbSize = alignUp(sizeof(RtReflectionConstants), 256ULL);
+        if (!ensureBuffer(d.device, d.reflectCbuffer[slot], reflectCbSize, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, d.pendingReleases[slot], true)) {
+            fail("failed to allocate RT reflection constant buffer");
+            return {};
+        }
+
+        RtReflectionConstants rConstants {};
+        rConstants.invViewProj = viewProjInv;
+        rConstants.viewInv = viewInv;
+        rConstants.prevViewProj = reflections.prevViewProj;
+        rConstants.prevView = reflections.prevView;
+        rConstants.cameraPos = glm::vec4(reflections.cameraPos, 0.55f);
+        rConstants.worldAmbient = glm::vec4(reflections.worldAmbient, reflections.hasLitHistory ? 1.0f : 0.0f);
+        rConstants.size[0] = static_cast<uint32_t>(_size.x);
+        rConstants.size[1] = static_cast<uint32_t>(_size.y);
+        rConstants.frameIndex = frameIndex;
+        rConstants.instanceCount = static_cast<uint32_t>(instanceMaterials.size());
+        std::memcpy(d.reflectCbuffer[slot].mapped, &rConstants, sizeof(rConstants));
     }
-    std::memcpy(d.cbuffer[slot].mapped, &constants, sizeof(constants));
 
     if (FAILED(d.allocators[slot]->Reset()) || FAILED(d.list->Reset(d.allocators[slot], nullptr))) {
         fail("the D3D12 command list cannot be reset");
-        return false;
+        return {};
     }
 
     auto transition = [](ID3D12Resource *resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
@@ -1136,11 +1282,24 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
         return barrier;
     };
 
-    const D3D12_RESOURCE_BARRIER enterBarriers[] = {
-        transition(d.images[0].resource, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
-        transition(d.images[1].resource, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
-        transition(d.images[2].resource, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)};
-    d.list->ResourceBarrier(3, enterBarriers);
+    D3D12_RESOURCE_BARRIER enterBarriers[5] {};
+    D3D12_RESOURCE_BARRIER exitBarriers[5] {};
+    UINT barrierCount = 0;
+    auto pushImageTransition = [&](int idx, D3D12_RESOURCE_STATES activeState) {
+        enterBarriers[barrierCount] = transition(d.images[idx].resource, D3D12_RESOURCE_STATE_COMMON, activeState);
+        exitBarriers[barrierCount] = transition(d.images[idx].resource, activeState, D3D12_RESOURCE_STATE_COMMON);
+        ++barrierCount;
+    };
+    pushImageTransition(0, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    pushImageTransition(1, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    if (runShadows) {
+        pushImageTransition(2, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    }
+    if (runReflections) {
+        pushImageTransition(3, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        pushImageTransition(4, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    }
+    d.list->ResourceBarrier(barrierCount, enterBarriers);
 
     const D3D12_GPU_VIRTUAL_ADDRESS scratchGpuBase = d.scratch[slot].resource->GetGPUVirtualAddress();
     for (auto &b : pendingBuilds) {
@@ -1166,24 +1325,35 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
     d.list->BuildRaytracingAccelerationStructure(&tlasDesc, 0, nullptr);
     d.list->ResourceBarrier(1, &uavBarrier);
 
-    d.list->SetComputeRootSignature(d.rootSignature);
     ID3D12DescriptorHeap *heaps[] = {d.srvUavHeap};
     d.list->SetDescriptorHeaps(1, heaps);
-    d.list->SetPipelineState(d.pso);
-    d.list->SetComputeRootConstantBufferView(0, d.cbuffer[slot].resource->GetGPUVirtualAddress());
-    d.list->SetComputeRootShaderResourceView(1, d.tlas[slot].resource->GetGPUVirtualAddress());
-    d.list->SetComputeRootDescriptorTable(2, d.srvUavHeap->GetGPUDescriptorHandleForHeapStart());
-    d.list->Dispatch((static_cast<UINT>(_size.x) + 7u) / 8u, (static_cast<UINT>(_size.y) + 7u) / 8u, 1u);
+    const UINT groupsX = (static_cast<UINT>(_size.x) + 7u) / 8u;
+    const UINT groupsY = (static_cast<UINT>(_size.y) + 7u) / 8u;
 
-    const D3D12_RESOURCE_BARRIER exitBarriers[] = {
-        transition(d.images[0].resource, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
-        transition(d.images[1].resource, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
-        transition(d.images[2].resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON)};
-    d.list->ResourceBarrier(3, exitBarriers);
+    if (runShadows) {
+        d.list->SetComputeRootSignature(d.rootSignature);
+        d.list->SetPipelineState(d.pso);
+        d.list->SetComputeRootConstantBufferView(0, d.cbuffer[slot].resource->GetGPUVirtualAddress());
+        d.list->SetComputeRootShaderResourceView(1, d.tlas[slot].resource->GetGPUVirtualAddress());
+        d.list->SetComputeRootDescriptorTable(2, d.srvUavHeap->GetGPUDescriptorHandleForHeapStart());
+        d.list->Dispatch(groupsX, groupsY, 1u);
+    }
+
+    if (runReflections) {
+        d.list->SetComputeRootSignature(d.reflectRootSignature);
+        d.list->SetPipelineState(d.reflectPso);
+        d.list->SetComputeRootConstantBufferView(0, d.reflectCbuffer[slot].resource->GetGPUVirtualAddress());
+        d.list->SetComputeRootShaderResourceView(1, d.tlas[slot].resource->GetGPUVirtualAddress());
+        d.list->SetComputeRootShaderResourceView(2, d.instanceMaterialsBuf[slot].resource->GetGPUVirtualAddress());
+        d.list->SetComputeRootDescriptorTable(3, d.srvUavHeap->GetGPUDescriptorHandleForHeapStart());
+        d.list->Dispatch(groupsX, groupsY, 1u);
+    }
+
+    d.list->ResourceBarrier(barrierCount, exitBarriers);
 
     if (FAILED(d.list->Close())) {
         fail("the D3D12 command list failed to close");
-        return false;
+        return {};
     }
 
     const uint64_t glDone = ++d.fenceValue;
@@ -1192,7 +1362,7 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
     glFlush();
     if (FAILED(d.queue->Wait(d.fence, glDone))) {
         fail("the D3D12 queue cannot wait for OpenGL");
-        return false;
+        return {};
     }
 
     ID3D12CommandList *lists[] = {d.list};
@@ -1201,17 +1371,30 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
     // On failure GL must not wait for d3dDone: nothing would ever signal it.
     if (FAILED(d.queue->Signal(d.fence, d3dDone))) {
         fail("the D3D12 queue cannot signal OpenGL");
-        return false;
+        return {};
     }
     d.slotFence[slot] = d3dDone;
 
     d.glSemaphoreParameterui64vEXT(d.glFence, kGLD3D12FenceValue, &d3dDone);
     d.glWaitSemaphoreEXT(d.glFence, 0, nullptr, 0, nullptr, nullptr);
-    return true;
+    return RtEvaluateResult {runShadows, runReflections};
+}
+
+bool RtShadows::evaluate(const glm::mat4 &viewInv,
+                         const glm::mat4 &viewProjInv,
+                         uint32_t frameIndex,
+                         const std::vector<RtSelectedLight> &lights,
+                         const std::vector<RtStaticMeshRef> &staticMeshes,
+                         const std::vector<RtDynamicMeshData> &dynamicMeshes) {
+    return evaluateFrame(viewInv, viewProjInv, frameIndex, lights, staticMeshes, dynamicMeshes, RtReflectionParams {}).shadowsTraced;
 }
 
 uint32_t RtShadows::shadowTextureGL() const {
     return (_impl && !_failed) ? _impl->images[2].texture : 0;
+}
+
+uint32_t RtShadows::reflectionTextureGL() const {
+    return (_impl && !_failed) ? _impl->images[4].texture : 0;
 }
 
 #endif // _WIN32
