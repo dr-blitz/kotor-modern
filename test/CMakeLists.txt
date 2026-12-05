@@ -132,6 +132,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/framelimiter.cpp
     ${TESTS_SOURCE_DIR}/graphics/materialoverrides.cpp
     ${TESTS_SOURCE_DIR}/graphics/options.cpp
+    ${TESTS_SOURCE_DIR}/graphics/rtshadows.cpp
     ${TESTS_SOURCE_DIR}/graphics/taa.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/mdlmdxreader.cpp
@@ -272,6 +273,7 @@ if(REONE_MODERN_TESTS)
     add_executable(modern_tests
         ${TESTS_SOURCE_DIR}/graphics/framelimiter.cpp
         ${TESTS_SOURCE_DIR}/graphics/options.cpp
+        ${TESTS_SOURCE_DIR}/graphics/rtshadows.cpp
         ${TESTS_SOURCE_DIR}/graphics/velocity.cpp
         ${TESTS_SOURCE_DIR}/graphics/jitter.cpp
         ${TESTS_SOURCE_DIR}/graphics/taa.cpp

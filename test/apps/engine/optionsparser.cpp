@@ -227,3 +227,26 @@ TEST(OptionsParser, applies_quality_preset_and_allows_explicit_overrides) {
 
     EXPECT_THROW(parseOptions({"engine", "--quality", "invalid"}), std::invalid_argument);
 }
+
+TEST(OptionsParser, reads_rt_shadows_from_command_line_configuration_and_quality_override) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    const auto defaults = parseOptions({"engine"});
+    EXPECT_FALSE(defaults->graphics.rtShadows);
+
+    const auto enabledCli = parseOptions({"engine", "--rt-shadows", "1"});
+    EXPECT_TRUE(enabledCli->graphics.rtShadows);
+
+    workingDirectory.writeConfig("rt_shadows=1\n");
+    const auto enabledConfig = parseOptions({"engine"});
+    EXPECT_TRUE(enabledConfig->graphics.rtShadows);
+
+    const auto disabledCli = parseOptions({"engine", "--rt-shadows", "0"});
+    EXPECT_FALSE(disabledCli->graphics.rtShadows);
+
+    const auto presetDefault = parseOptions({"engine", "--quality", "high"});
+    EXPECT_FALSE(presetDefault->graphics.rtShadows);
+
+    const auto presetOverride = parseOptions({"engine", "--quality", "high", "--rt-shadows", "1"});
+    EXPECT_TRUE(presetOverride->graphics.rtShadows);
+}

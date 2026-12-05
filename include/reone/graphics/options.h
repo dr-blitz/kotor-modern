@@ -229,6 +229,8 @@ struct GraphicsOptions {
     float ssgi {1.0f};
     /** Modern lighting only: short screen-space ray march that grounds characters and props. */
     bool contactShadows {true};
+    /** Modern lighting only: ray-traced dynamic point light shadows via DXR 1.1. */
+    bool rtShadows {false};
     /** Modern lighting only: light size multiplier of the soft shadow penumbra, 0 (plain filtered edge) to 4. */
     float shadowSoftness {1.0f};
     /** Modern lighting only: a lit lightsaber casts its blade colour as a point light, 0 off to 2. */
@@ -277,6 +279,7 @@ inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {
         options.shadowResolution = 1024;
         options.ssgi = 0.0f;
         options.contactShadows = false;
+        options.rtShadows = false;
         options.shadowSoftness = 0.0f;
         options.materialDetail = 0.0f;
         options.parallax = 0.0f;
@@ -298,6 +301,7 @@ inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {
         options.shadowSoftness = 1.0f;
         options.ssgi = 0.0f;
         options.contactShadows = false;
+        options.rtShadows = false;
         options.materialDetail = 1.0f;
         options.parallax = 0.5f;
         options.subsurface = 0.5f;
@@ -318,6 +322,7 @@ inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {
         options.shadowSoftness = 1.5f;
         options.ssgi = 1.5f;
         options.contactShadows = true;
+        options.rtShadows = false;
         options.materialDetail = 1.3f;
         options.parallax = 1.0f;
         options.subsurface = 0.8f;

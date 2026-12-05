@@ -76,6 +76,8 @@ public:
      * does a model drawn see-through or glowing under Force Sight.
      */
     bool writesBlendedDepth() const;
+    /** A skinned mesh's vertex positions in this node's space as posed now, skinned on the CPU. */
+    std::vector<glm::vec3> skinnedPositions() const;
 
     ModelSceneNode &model() { return _model; }
     const ModelSceneNode &model() const { return _model; }

@@ -39,6 +39,7 @@
 #include "reone/game/party.h"
 #include "reone/graphics/dlaa.h"
 #include "reone/graphics/options.h"
+#include "reone/graphics/rtshadows.h"
 #include "reone/graphics/types.h"
 #include "reone/graphics/window.h"
 #include "reone/resource/di/services.h"
@@ -476,6 +477,26 @@ void ModernPanel::drawGraphicsTab(Game &game) {
     } else {
         ImGui::SameLine();
         ImGui::TextDisabled("AI anti-aliasing; replaces FXAA");
+    }
+    // Probe only when ticked: the check starts the D3D12 backend. A failed start unticks the box and shows why.
+    auto &rtShadows = graphics::RtShadows::instance();
+    if (options.lighting == 1 && options.rtShadows && !rtShadows.available()) {
+        options.rtShadows = false;
+    }
+    const std::string &rtShadowsError = rtShadows.unavailableReason();
+    const char *rtShadowsReason = options.lighting != 1 ? "needs modern lighting" : (rtShadowsError.empty() ? nullptr : rtShadowsError.c_str());
+    ImGui::BeginDisabled(rtShadowsReason != nullptr);
+    ImGui::Checkbox("RT Dynamic Shadows (DXR)", &options.rtShadows);
+    ImGui::EndDisabled();
+    if (rtShadowsReason) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", rtShadowsReason);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("unavailable: %s", rtShadowsReason);
+    } else {
+        ImGui::SameLine();
+        ImGui::TextDisabled("ray-traced dynamic point light shadows");
     }
     ImGui::Checkbox("SSAO (PBR pipeline)", &options.ssao);
     ImGui::Checkbox("SSR (PBR pipeline)", &options.ssr);

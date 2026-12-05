@@ -21,6 +21,7 @@
 
 #include "reone/graphics/framebuffer.h"
 #include "reone/graphics/renderbuffer.h"
+#include "reone/graphics/rtshadows.h"
 #include "reone/graphics/texture.h"
 
 #include "pass.h"
@@ -78,6 +79,15 @@ struct VideoEffect {
     std::shared_ptr<graphics::Texture> fury;
 };
 
+/** What the RT shadow pass traces this frame: the selected lights, the casters and the un-jittered camera. */
+struct RtShadowInputs {
+    std::vector<graphics::RtSelectedLight> lights;
+    std::vector<graphics::RtStaticMeshRef> staticMeshes;
+    std::vector<graphics::RtDynamicMeshData> dynamicMeshes;
+    glm::mat4 viewInv {1.0f};
+    glm::mat4 viewProjInv {1.0f};
+};
+
 /** The treatments laid over the whole finished frame. */
 struct FrameEffects {
     /**
@@ -93,6 +103,8 @@ struct FrameEffects {
     float deltaTime {0.0f};
     /** Armed for the frame when SceneGraph applies TAA sub-pixel jitter. */
     bool taa {false};
+    /** Set for the frame when SceneGraph has begun an RT shadow frame with lights to trace. */
+    std::optional<RtShadowInputs> rtShadows;
 };
 
 class IRenderPipeline {
