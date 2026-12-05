@@ -114,7 +114,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID) {
         }
 
         float distFade = 1.0 - smoothstep(60.0, 80.0, q.CommittedRayT());
-        float roughFade = smoothstep(cameraPos.w, 0.12, roughness);
+        float roughFade = 1.0 - smoothstep(0.12, cameraPos.w, roughness);
         reflectOut[tid] = float4(max(hitColor, float3(0.0, 0.0, 0.0)), clamp(conf * distFade * roughFade, 0.0, 1.0));
     } else {
         reflectOut[tid] = float4(0.0, 0.0, 0.0, 0.0);
