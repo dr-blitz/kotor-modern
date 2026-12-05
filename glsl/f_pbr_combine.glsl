@@ -127,7 +127,7 @@ void main() {
     if (uRTReflectionsEnabled > 0.5) {
         vec4 rtRefl = texelFetch(sRTReflections, ivec2(gl_FragCoord.xy), 0);
         if (rtRefl.a > 0.001) {
-            float rtWeight = envmapped ? rtRefl.a : (rtRefl.a * smoothstep(0.50, 0.15, roughness) * 0.85);
+            float rtWeight = envmapped ? rtRefl.a : (rtRefl.a * (1.0 - smoothstep(0.15, 0.50, roughness)) * 0.85);
             environment = mix(environment, rtRefl.rgb, clamp(rtWeight, 0.0, 1.0));
         }
     }
