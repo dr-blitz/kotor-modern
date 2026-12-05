@@ -44,6 +44,7 @@ struct ModPatchResult {
     bool ok {false};
     int exitCode {-1};
     std::size_t extractedFiles {0};
+    bool extractedRequiresTierALayering {false};
     std::filesystem::path outputModDir;
     std::string outputLog;
     std::string error;
@@ -77,7 +78,8 @@ bool stageBaselineForPatcher(const std::filesystem::path &gameDir,
 std::size_t collectPatchedOverlay(const std::filesystem::path &stagingGameDir,
                                   const std::unordered_map<std::string, uint64_t> &baselineHashes,
                                   const std::filesystem::path &targetModDir,
-                                  std::string &outError);
+                                  std::string &outError,
+                                  bool *outRequiresTierALayering = nullptr);
 
 /// Executes an external patcher executable directly via OS APIs (no shell) and captures output.
 PatchProcessResult runPatcherProcess(const std::filesystem::path &exe,

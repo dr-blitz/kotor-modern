@@ -22,7 +22,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -55,6 +57,20 @@ public:
 
     ~TempDir() {
         std::error_code ec;
+        fs::permissions(_path,
+                        fs::perms::owner_write | fs::perms::group_write,
+                        fs::perm_options::add | fs::perm_options::nofollow,
+                        ec);
+        std::error_code itEc;
+        for (fs::recursive_directory_iterator it(_path, fs::directory_options::skip_permission_denied, itEc), end;
+             !itEc && it != end;
+             it.increment(itEc)) {
+            std::error_code permEc;
+            fs::permissions(it->path(),
+                            fs::perms::owner_write | fs::perms::group_write,
+                            fs::perm_options::add | fs::perm_options::nofollow,
+                            permEc);
+        }
         fs::remove_all(_path, ec);
     }
 
@@ -150,13 +166,13 @@ TEST(ModPatcher, detectTslPatchDataHandlesNestedDirectAndMissing) {
 
 TEST(ModPatcher, buildHoloPatcherArgsProducesExactFlags) {
     const fs::path staging = fs::path("tmp") / "stage";
-    const fs::path patchData = fs::path("mods") / "src" / "tslpatchdata";
+    const fs::path patchData = fs::u8path("mods/\xC3\xA9_src/tslpatchdata");
 
     const std::vector<std::string> expected {
         "--game-dir",
-        staging.string(),
+        staging.u8string(),
         "--tslpatchdata",
-        patchData.string(),
+        patchData.u8string(),
         "--install"
     };
     EXPECT_EQ(buildHoloPatcherArgs(staging, patchData), expected);
@@ -193,9 +209,12 @@ TEST(ModPatcher, stageBaselineAndCollectOverlayKeepRetailUntouchedAndSkipUnchang
     writeFile(stagingDir / "override" / "custom.tga", "tga-bytes");
     writeFile(stagingDir / "override" / "sub" / "item.uti", "uti-bytes");
 
-    const std::size_t copiedUnchanged = collectPatchedOverlay(stagingDir, baselineHashes, modDirUnchanged, error);
+    bool requiresTierA = true;
+    const std::size_t copiedUnchanged =
+        collectPatchedOverlay(stagingDir, baselineHashes, modDirUnchanged, error, &requiresTierA);
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_EQ(copiedUnchanged, 2u);
+    EXPECT_FALSE(requiresTierA);
     EXPECT_TRUE(fs::is_regular_file(modDirUnchanged / "custom.tga"));
     EXPECT_EQ(readFile(modDirUnchanged / "sub" / "item.uti"), "uti-bytes");
     EXPECT_FALSE(fs::exists(modDirUnchanged / "dialog.tlk"));
@@ -204,9 +223,12 @@ TEST(ModPatcher, stageBaselineAndCollectOverlayKeepRetailUntouchedAndSkipUnchang
     writeFile(stagingDir / "dialog.tlk", "patched-tlk-contents");
     writeFile(stagingDir / "modules" / "danm13.mod", "mod-archive");
 
-    const std::size_t copiedModified = collectPatchedOverlay(stagingDir, baselineHashes, modDirModified, error);
+    bool requiresTierAModified = false;
+    const std::size_t copiedModified =
+        collectPatchedOverlay(stagingDir, baselineHashes, modDirModified, error, &requiresTierAModified);
     EXPECT_TRUE(error.empty()) << error;
     EXPECT_EQ(copiedModified, 4u);
+    EXPECT_TRUE(requiresTierAModified);
     EXPECT_EQ(readFile(modDirModified / "custom.tga"), "tga-bytes");
     EXPECT_EQ(readFile(modDirModified / "sub" / "item.uti"), "uti-bytes");
     EXPECT_EQ(readFile(modDirModified / "dialog.tlk"), "patched-tlk-contents");
@@ -386,4 +408,82 @@ TEST(ModPatcher, runModPatcherCleansUpTargetOnPostLaunchFailure) {
     EXPECT_EQ(readFile(gameDir / "Dialog.tlk"), "tlk-data");
     EXPECT_FALSE(fs::exists(gameDir / "override"));
     EXPECT_FALSE(fs::exists(gameDir / "modules"));
+}
+
+TEST(ModPatcher, readOnlySeedFilesAreStagedWritableAndCleanedUp) {
+    TempDir tmp;
+    const fs::path gameDir = tmp.path() / "retail_ro";
+    const fs::path stagingDir = tmp.path() / "staging_ro";
+    const fs::path modsRoot = tmp.path() / "mods";
+    const fs::path modSrc = tmp.path() / "mod_src";
+
+    const fs::path chitinPath = gameDir / "CHITIN.KEY";
+    const fs::path tlkPath = gameDir / "Dialog.tlk";
+    const fs::path patchErfPath = gameDir / "patch.erf";
+    writeFile(chitinPath, "ro-key");
+    writeFile(tlkPath, "ro-tlk");
+    writeFile(patchErfPath, "ro-patch");
+    writeFile(modSrc / "tslpatchdata" / "changes.ini", "[Settings]\n");
+
+    const fs::perms writeBits = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+    fs::permissions(chitinPath, writeBits, fs::perm_options::remove);
+    fs::permissions(tlkPath, writeBits, fs::perm_options::remove);
+    fs::permissions(patchErfPath, writeBits, fs::perm_options::remove);
+
+    std::unordered_map<std::string, uint64_t> baselineHashes;
+    std::string error;
+    ASSERT_TRUE(stageBaselineForPatcher(gameDir, stagingDir, baselineHashes, error)) << error;
+
+    const fs::path stagedTlk = stagingDir / "dialog.tlk";
+    ASSERT_TRUE(fs::is_regular_file(stagedTlk));
+    EXPECT_NE(fs::status(stagedTlk).permissions() & fs::perms::owner_write, fs::perms::none);
+    {
+        std::ofstream out(stagedTlk, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out.is_open());
+        out << "patched-ro-tlk";
+    }
+    EXPECT_EQ(readFile(stagedTlk), "patched-ro-tlk");
+
+    auto listPatcherTempDirs = []() {
+        std::set<fs::path> dirs;
+        std::error_code ec;
+        const fs::path tempRoot = fs::temp_directory_path(ec);
+        if (ec) {
+            return dirs;
+        }
+        for (fs::directory_iterator it(tempRoot, fs::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end;
+             it.increment(ec)) {
+            const std::string name = it->path().filename().u8string();
+            if (name.rfind("kotor-modern-patcher-", 0) == 0) {
+                dirs.insert(it->path());
+            }
+        }
+        return dirs;
+    };
+
+    const std::set<fs::path> beforeTempDirs = listPatcherTempDirs();
+
+#ifdef _WIN32
+    const fs::path validExe = systemExe("where.exe");
+#else
+    const fs::path validExe = fs::is_regular_file("/bin/true") ? fs::path("/bin/true") : fs::path("/usr/bin/true");
+#endif
+    ASSERT_TRUE(fs::is_regular_file(validExe));
+
+    ModPatchRequest req;
+    req.patcherExe = validExe;
+    req.modSourceDir = modSrc;
+    req.gameDir = gameDir;
+    req.modsRoot = modsRoot;
+    req.targetModName = "ReadOnlySeedMod";
+    req.timeoutMs = 5000;
+
+    const ModPatchResult res = runModPatcher(req);
+    EXPECT_FALSE(res.ok);
+    EXPECT_FALSE(fs::exists(modsRoot / "ReadOnlySeedMod"));
+
+    const std::set<fs::path> afterTempDirs = listPatcherTempDirs();
+    EXPECT_EQ(afterTempDirs, beforeTempDirs);
+    EXPECT_EQ(readFile(tlkPath), "ro-tlk");
 }

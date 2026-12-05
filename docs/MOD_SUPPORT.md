@@ -59,6 +59,28 @@ Use the engine console (`~` / `--commands-file`) to inspect active mods and reso
 
 Tier B performs **loose-file whole-resource replacement and `materials.json` overlays only**. It does not perform in-manager binary patching of `.2da` merges, `dialog.tlk` string appends, or GFF field diffs; mods requiring those operations belong in Tier A.
 
-## Tier C — Integrated In-Manager Patcher (Planned)
+## Tier C — Integrated In-Manager Patcher (HoloPatcher / TSLPatcher CLI)
 
-Automated in-manager execution of HoloPatcher/TSLPatcher patch manifests into isolated per-mod overlay directories is reserved for Tier C and is gated on establishing a verified Tier A compatibility baseline first.
+Tier C runs an external HoloPatcher/TSLPatcher CLI (`include/reone/resource/modpatcher.h`, `src/libs/resource/modpatcher.cpp`) against an isolated temporary staging copy of the game, extracts only the resulting overlay into `<modsRoot>/<targetModName>`, and reloads the Tier B mod list without touching the retail game directory.
+
+### Workflow
+
+1. Open the Modern panel (`F1`) → **Mods** tab and expand **Install TSLPatcher / HoloPatcher Mod (Tier C)**.
+2. Enter:
+   - **Patcher CLI exe** — path to your external HoloPatcher/TSLPatcher CLI executable.
+   - **Mod folder (tslpatchdata)** — path to the unpacked mod folder or its `tslpatchdata` directory (containing `changes.ini`, detected case-insensitively).
+   - **Target mod name** — destination folder name created under `--modsdir`.
+3. Click **Install to Mods**. On success, `ResourceDirector::reloadMods()` rescans `--modsdir` so the new overlay appears in the Tier B load-order table; enable it there and restart the engine to reload textures/models.
+
+### Safety & Isolation Guarantees
+
+- **Retail `gameDir` strictly read-only:** Only minimal baseline seed files (`chitin.key`, `dialog.tlk`, `patch.erf`, plus an empty `streamwaves`/`streamvoice` marker directory matching the install) are copied from `gameDir` into a unique temporary staging folder; the patcher never receives `gameDir`.
+- **Direct process execution with no shell:** `runPatcherProcess()` invokes the external binary directly via `CreateProcessW` (Windows) or `fork`/`execv` (POSIX) with `--game-dir <staging> --tslpatchdata <dir> --install`, capturing stdout/stderr with a bounded timeout (`120000` ms default) and output cap (`16 MiB`).
+- **Baseline seed + diff extraction:** Baseline seed files are FNV-1a hashed before patching; `collectPatchedOverlay()` extracts only newly written `override/` files, a modified `dialog.tlk`, and new/modified `modules/` files into `<modsRoot>/<targetModName>`.
+- **Tier B layering boundary:** Tier B currently mounts loose `override/` files and `materials.json` overlays only (`Strings::init` reads the root `dialog.tlk` and `moduleSearchRoots` does not scan `--modsdir`). When a patch extracts `dialog.tlk` or `modules/*` files, `ModPatchResult::extractedRequiresTierALayering` is set and the Mods tab warns that mods modifying `dialog.tlk` or `.mod` archives still require Tier A until Tier B layering is expanded.
+- **Non-destructive target handling & cleanup:** `isValidModFolderName()` rejects path traversal and reserved names, `runModPatcher()` refuses to overwrite an existing `<modsRoot>/<targetModName>` directory, an RAII guard (`StagingDirGuard`) clears read-only attributes and deletes the temporary staging folder on every exit path, and failed/empty extractions remove any partial target directory.
+
+### Verification Status
+
+- The external HoloPatcher CLI binary is user-supplied and is not bundled with `kotor-modern`.
+- `ModPatcher` unit tests (`tests` and `modern_tests`) verify folder-name validation, `tslpatchdata`/`changes.ini` detection, HoloPatcher CLI argument construction, read-only seed staging and cleanup, diff extraction (`extractedRequiresTierALayering`), non-destructive target handling, and direct process runner capture/timeout behavior; live ImGui button click against an external HoloPatcher CLI binary remains pending a user-supplied CLI binary.

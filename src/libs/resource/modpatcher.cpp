@@ -100,7 +100,7 @@ std::optional<fs::path> findChildIgnoreCase(const fs::path &dir,
         if (!stEc && !fs::is_symlink(st)) {
             const bool matchesType = wantDir ? fs::is_directory(st) : fs::is_regular_file(st);
             if (matchesType) {
-                const std::string filename = entry.path().filename().string();
+                const std::string filename = entry.path().filename().u8string();
                 if (filename == lowerTarget) {
                     return entry.path();
                 }
@@ -123,7 +123,7 @@ bool isSafeRelativeSubpath(const fs::path &rel) {
         return false;
     }
     for (const fs::path &part : rel) {
-        if (!isSafePathComponent(part.string())) {
+        if (!isSafePathComponent(part.u8string())) {
             return false;
         }
     }
@@ -133,7 +133,7 @@ bool isSafeRelativeSubpath(const fs::path &rel) {
 bool hashFileFnv1a(const fs::path &filePath, uint64_t &outHash, std::string &outError) {
     std::ifstream in(filePath, std::ios::binary);
     if (!in) {
-        outError = "Failed to open file for hashing: " + filePath.string();
+        outError = "Failed to open file for hashing: " + filePath.u8string();
         return false;
     }
 
@@ -156,7 +156,7 @@ bool hashFileFnv1a(const fs::path &filePath, uint64_t &outHash, std::string &out
         totalBytes += static_cast<uint64_t>(count);
     }
     if (in.bad()) {
-        outError = "I/O error while hashing file: " + filePath.string();
+        outError = "I/O error while hashing file: " + filePath.u8string();
         return false;
     }
 
@@ -174,16 +174,55 @@ bool copyRegularFile(const fs::path &src, const fs::path &dst, std::string &outE
     if (!parent.empty()) {
         fs::create_directories(parent, ec);
         if (ec) {
-            outError = "Failed to create directory '" + parent.string() + "': " + ec.message();
+            outError = "Failed to create directory '" + parent.u8string() + "': " + ec.message();
             return false;
         }
     }
     fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
     if (ec) {
-        outError = "Failed to copy '" + src.string() + "' to '" + dst.string() + "': " + ec.message();
+        outError = "Failed to copy '" + src.u8string() + "' to '" + dst.u8string() + "': " + ec.message();
         return false;
     }
     return true;
+}
+
+void makeWritableRecursive(const fs::path &root) {
+    std::error_code ec;
+    const fs::file_status rootSt = fs::symlink_status(root, ec);
+    if (ec || rootSt.type() == fs::file_type::not_found || fs::is_symlink(rootSt)) {
+        return;
+    }
+    fs::permissions(root,
+                    fs::perms::owner_write | fs::perms::group_write,
+                    fs::perm_options::add | fs::perm_options::nofollow,
+                    ec);
+    if (!fs::is_directory(rootSt)) {
+        return;
+    }
+    std::error_code itEc;
+    fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, itEc);
+    const fs::recursive_directory_iterator end;
+    while (!itEc && it != end) {
+        std::error_code stEc;
+        const fs::file_status st = it->symlink_status(stEc);
+        if (!stEc && !fs::is_symlink(st)) {
+            std::error_code permEc;
+            fs::permissions(it->path(),
+                            fs::perms::owner_write | fs::perms::group_write,
+                            fs::perm_options::add | fs::perm_options::nofollow,
+                            permEc);
+        }
+        it.increment(itEc);
+    }
+}
+
+void removeAllWritable(const fs::path &root) {
+    if (root.empty()) {
+        return;
+    }
+    makeWritableRecursive(root);
+    std::error_code ec;
+    fs::remove_all(root, ec);
 }
 
 class StagingDirGuard {
@@ -193,10 +232,7 @@ public:
     }
 
     ~StagingDirGuard() {
-        if (!_path.empty()) {
-            std::error_code ec;
-            fs::remove_all(_path, ec);
-        }
+        removeAllWritable(_path);
     }
 
     StagingDirGuard(const StagingDirGuard &) = delete;
@@ -225,7 +261,7 @@ fs::path createUniqueStagingDir(std::string &outError) {
             return candidate;
         }
     }
-    outError = "Failed to create unique staging directory under " + tempRoot.string() +
+    outError = "Failed to create unique staging directory under " + tempRoot.u8string() +
                (ec ? ": " + ec.message() : "");
     return {};
 }
@@ -411,9 +447,9 @@ std::optional<fs::path> detectTslPatchData(const fs::path &sourceDir) {
         normalized = normalized.parent_path();
     }
 
-    const std::string selfName = lowerAscii(normalized.filename().string());
+    const std::string selfName = lowerAscii(normalized.filename().u8string());
     const std::string parentName = normalized.has_parent_path()
-        ? lowerAscii(normalized.parent_path().filename().string())
+        ? lowerAscii(normalized.parent_path().filename().u8string())
         : std::string {};
 
     if ((selfName == "tslpatchdata" || parentName == "tslpatchdata") &&
@@ -432,9 +468,9 @@ std::vector<std::string> buildHoloPatcherArgs(const fs::path &stagingGameDir,
                                               const fs::path &tslPatchDataDir) {
     return {
         "--game-dir",
-        stagingGameDir.string(),
+        stagingGameDir.u8string(),
         "--tslpatchdata",
-        tslPatchDataDir.string(),
+        tslPatchDataDir.u8string(),
         "--install"
     };
 }
@@ -447,13 +483,13 @@ bool stageBaselineForPatcher(const fs::path &gameDir,
     outError.clear();
 
     if (!isNonSymlinkDirectory(gameDir)) {
-        outError = "Game directory does not exist: " + gameDir.string();
+        outError = "Game directory does not exist: " + gameDir.u8string();
         return false;
     }
 
     const auto chitinSrc = findChildIgnoreCase(gameDir, "chitin.key", false);
     if (!chitinSrc) {
-        outError = "Required chitin.key not found in game directory: " + gameDir.string();
+        outError = "Required chitin.key not found in game directory: " + gameDir.u8string();
         return false;
     }
 
@@ -463,7 +499,7 @@ bool stageBaselineForPatcher(const fs::path &gameDir,
     std::error_code ec;
     fs::create_directories(stagingGameDir, ec);
     if (ec) {
-        outError = "Failed to create staging directory '" + stagingGameDir.string() + "': " + ec.message();
+        outError = "Failed to create staging directory '" + stagingGameDir.u8string() + "': " + ec.message();
         return false;
     }
     fs::create_directories(stagingGameDir / "override", ec);
@@ -498,6 +534,8 @@ bool stageBaselineForPatcher(const fs::path &gameDir,
             outBaselineHashes.clear();
             return false;
         }
+        std::error_code permEc;
+        fs::permissions(dst, fs::perms::owner_write, fs::perm_options::add, permEc);
         uint64_t hash = 0;
         if (!hashFileFnv1a(dst, hash, outError)) {
             outBaselineHashes.clear();
@@ -512,18 +550,22 @@ bool stageBaselineForPatcher(const fs::path &gameDir,
 std::size_t collectPatchedOverlay(const fs::path &stagingGameDir,
                                   const std::unordered_map<std::string, uint64_t> &baselineHashes,
                                   const fs::path &targetModDir,
-                                  std::string &outError) {
+                                  std::string &outError,
+                                  bool *outRequiresTierALayering) {
     outError.clear();
+    if (outRequiresTierALayering) {
+        *outRequiresTierALayering = false;
+    }
 
     if (!isNonSymlinkDirectory(stagingGameDir)) {
-        outError = "Staging directory does not exist: " + stagingGameDir.string();
+        outError = "Staging directory does not exist: " + stagingGameDir.u8string();
         return 0;
     }
 
     std::error_code ec;
     fs::create_directories(targetModDir, ec);
     if (ec) {
-        outError = "Failed to create target mod directory '" + targetModDir.string() + "': " + ec.message();
+        outError = "Failed to create target mod directory '" + targetModDir.u8string() + "': " + ec.message();
         return 0;
     }
 
@@ -539,7 +581,7 @@ std::size_t collectPatchedOverlay(const fs::path &stagingGameDir,
             if (!stEc && !fs::is_symlink(st) && fs::is_regular_file(st)) {
                 const fs::path rel = entry.path().lexically_relative(*overrideDir);
                 if (!isSafeRelativeSubpath(rel)) {
-                    outError = "Unsafe relative path in staging override: " + rel.string();
+                    outError = "Unsafe relative path in staging override: " + rel.u8string();
                     return 0;
                 }
                 if (!copyRegularFile(entry.path(), targetModDir / rel, outError)) {
@@ -565,6 +607,9 @@ std::size_t collectPatchedOverlay(const fs::path &stagingGameDir,
             if (!copyRegularFile(*dialogTlk, targetModDir / "dialog.tlk", outError)) {
                 return 0;
             }
+            if (outRequiresTierALayering) {
+                *outRequiresTierALayering = true;
+            }
             ++written;
         }
     }
@@ -579,18 +624,21 @@ std::size_t collectPatchedOverlay(const fs::path &stagingGameDir,
             if (!stEc && !fs::is_symlink(st) && fs::is_regular_file(st)) {
                 const fs::path rel = entry.path().lexically_relative(*modulesDir);
                 if (!isSafeRelativeSubpath(rel)) {
-                    outError = "Unsafe relative path in staging modules: " + rel.string();
+                    outError = "Unsafe relative path in staging modules: " + rel.u8string();
                     return 0;
                 }
                 uint64_t currentHash = 0;
                 if (!hashFileFnv1a(entry.path(), currentHash, outError)) {
                     return 0;
                 }
-                const std::string key = "modules/" + lowerAscii(rel.generic_string());
+                const std::string key = "modules/" + lowerAscii(rel.generic_u8string());
                 const auto baseIt = baselineHashes.find(key);
                 if (baseIt == baselineHashes.end() || baseIt->second != currentHash) {
                     if (!copyRegularFile(entry.path(), targetModDir / "modules" / rel, outError)) {
                         return 0;
+                    }
+                    if (outRequiresTierALayering) {
+                        *outRequiresTierALayering = true;
                     }
                     ++written;
                 }
@@ -613,7 +661,7 @@ PatchProcessResult runPatcherProcess(const fs::path &exe,
 
     std::error_code ec;
     if (exe.empty() || !fs::is_regular_file(exe, ec)) {
-        result.error = "Patcher executable does not exist: " + exe.string();
+        result.error = "Patcher executable does not exist: " + exe.u8string();
         return result;
     }
 
@@ -750,7 +798,10 @@ PatchProcessResult runPatcherProcess(const fs::path &exe,
 
     if (pid == 0) {
         const int devNull = open("/dev/null", O_RDONLY);
-        if (devNull >= 0 && devNull != STDIN_FILENO) {
+        if (devNull < 0) {
+            _exit(127);
+        }
+        if (devNull != STDIN_FILENO) {
             dup2(devNull, STDIN_FILENO);
         }
         dup2(pipeFds[1], STDOUT_FILENO);
@@ -758,8 +809,12 @@ PatchProcessResult runPatcherProcess(const fs::path &exe,
         if (devNull > STDERR_FILENO) {
             close(devNull);
         }
-        close(pipeFds[0]);
-        close(pipeFds[1]);
+        if (pipeFds[0] > STDERR_FILENO) {
+            close(pipeFds[0]);
+        }
+        if (pipeFds[1] > STDERR_FILENO) {
+            close(pipeFds[1]);
+        }
         execv(exeStr.c_str(), argv.data());
         _exit(127);
     }
@@ -856,19 +911,19 @@ ModPatchResult runModPatcher(const ModPatchRequest &request) {
 
     std::error_code ec;
     if (request.patcherExe.empty() || !fs::is_regular_file(request.patcherExe, ec)) {
-        result.error = "Patcher executable not found: " + request.patcherExe.string();
+        result.error = "Patcher executable not found: " + request.patcherExe.u8string();
         return result;
     }
 
     const auto tslPatchData = detectTslPatchData(request.modSourceDir);
     if (!tslPatchData) {
-        result.error = "No TSLPatchData (changes.ini) found in: " + request.modSourceDir.string();
+        result.error = "No TSLPatchData (changes.ini) found in: " + request.modSourceDir.u8string();
         return result;
     }
 
     if (!isNonSymlinkDirectory(request.gameDir) ||
         !findChildIgnoreCase(request.gameDir, "chitin.key", false).has_value()) {
-        result.error = "Invalid game directory (missing chitin.key): " + request.gameDir.string();
+        result.error = "Invalid game directory (missing chitin.key): " + request.gameDir.u8string();
         return result;
     }
 
@@ -877,16 +932,17 @@ ModPatchResult runModPatcher(const ModPatchRequest &request) {
         return result;
     }
 
-    const fs::path targetModDir = request.modsRoot / request.targetModName;
+    const fs::path targetModDir = request.modsRoot / fs::u8path(request.targetModName);
     result.outputModDir = targetModDir;
 
+    ec.clear();
     const fs::file_status existingStatus = fs::symlink_status(targetModDir, ec);
-    if (existingStatus.type() != fs::file_type::not_found) {
-        result.error = "Target mod directory already exists: " + targetModDir.string();
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        result.error = "Failed to inspect target mod directory '" + targetModDir.u8string() + "': " + ec.message();
         return result;
     }
-    if (ec && ec != std::errc::no_such_file_or_directory) {
-        result.error = "Failed to inspect target mod directory '" + targetModDir.string() + "': " + ec.message();
+    if (existingStatus.type() != fs::file_type::not_found) {
+        result.error = "Target mod directory already exists: " + targetModDir.u8string();
         return result;
     }
 
@@ -916,10 +972,11 @@ ModPatchResult runModPatcher(const ModPatchRequest &request) {
     }
 
     std::string collectError;
-    const std::size_t extracted = collectPatchedOverlay(stagingDir, baselineHashes, targetModDir, collectError);
+    bool requiresTierALayering = false;
+    const std::size_t extracted = collectPatchedOverlay(
+        stagingDir, baselineHashes, targetModDir, collectError, &requiresTierALayering);
     if (!collectError.empty() || extracted == 0) {
-        std::error_code rmEc;
-        fs::remove_all(targetModDir, rmEc);
+        removeAllWritable(targetModDir);
         result.error = !collectError.empty()
             ? collectError
             : "Patcher completed without producing any mod files";
@@ -928,6 +985,7 @@ ModPatchResult runModPatcher(const ModPatchRequest &request) {
 
     result.ok = true;
     result.extractedFiles = extracted;
+    result.extractedRequiresTierALayering = requiresTierALayering;
     return result;
 }
 
