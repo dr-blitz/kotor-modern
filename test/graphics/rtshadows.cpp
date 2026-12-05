@@ -254,10 +254,57 @@ TEST(RtShadows, singleton_handles_missing_context_and_empty_inputs_safely) {
     EXPECT_FALSE(rt.beginFrame(nullptr, glm::ivec2(1280, 720)));
     EXPECT_FALSE(rt.frameActive(glm::ivec2(1280, 720)));
     rt.bindInputs();
+    rt.bindInputs(true);
     EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 0u, {}, {}, {}));
     EXPECT_FALSE(rt.evaluate(glm::mat4(1.0f), glm::mat4(1.0f), 1u, {RtSelectedLight {0, glm::vec3(0.0f), 5.0f}}, {}, {}));
+
+    RtReflectionParams reflectParams;
+    reflectParams.enabled = true;
+    const RtEvaluateResult emptyRes = rt.evaluateFrame(glm::mat4(1.0f), glm::mat4(1.0f), 0u, {}, {}, {}, RtReflectionParams {});
+    EXPECT_FALSE(emptyRes.shadowsTraced);
+    EXPECT_FALSE(emptyRes.reflectionsTraced);
+
+    const RtEvaluateResult activeRes = rt.evaluateFrame(
+        glm::mat4(1.0f),
+        glm::mat4(1.0f),
+        1u,
+        {RtSelectedLight {0, glm::vec3(0.0f), 5.0f}},
+        {},
+        {},
+        reflectParams);
+    EXPECT_FALSE(activeRes.shadowsTraced);
+    EXPECT_FALSE(activeRes.reflectionsTraced);
+
     EXPECT_EQ(0u, rt.shadowTextureGL());
+    EXPECT_EQ(0u, rt.reflectionTextureGL());
     rt.invalidateScene();
     EXPECT_FALSE(rt.beginFrame(nullptr, glm::ivec2(1280, 720)));
     rt.endFrame();
+}
+
+TEST(RtShadows, reflection_and_mesh_structs_have_expected_defaults) {
+    const RtStaticMeshRef staticRef;
+    EXPECT_EQ(nullptr, staticRef.mesh);
+    EXPECT_EQ(glm::mat4(1.0f), staticRef.transform);
+    EXPECT_EQ(glm::vec3(0.35f, 0.35f, 0.35f), staticRef.baseColor);
+    EXPECT_EQ(glm::vec3(0.0f), staticRef.emissive);
+
+    const RtDynamicMeshData dynamicMesh;
+    EXPECT_TRUE(dynamicMesh.positions.empty());
+    EXPECT_TRUE(dynamicMesh.indices.empty());
+    EXPECT_EQ(glm::mat4(1.0f), dynamicMesh.transform);
+    EXPECT_EQ(glm::vec3(0.35f, 0.35f, 0.35f), dynamicMesh.baseColor);
+    EXPECT_EQ(glm::vec3(0.0f), dynamicMesh.emissive);
+
+    const RtReflectionParams params;
+    EXPECT_FALSE(params.enabled);
+    EXPECT_FALSE(params.hasLitHistory);
+    EXPECT_EQ(glm::vec3(0.0f), params.cameraPos);
+    EXPECT_EQ(glm::vec3(0.2f), params.worldAmbient);
+    EXPECT_EQ(glm::mat4(1.0f), params.prevView);
+    EXPECT_EQ(glm::mat4(1.0f), params.prevViewProj);
+
+    const RtEvaluateResult evalResult;
+    EXPECT_FALSE(evalResult.shadowsTraced);
+    EXPECT_FALSE(evalResult.reflectionsTraced);
 }
