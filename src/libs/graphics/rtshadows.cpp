@@ -373,7 +373,8 @@ struct RtShadows::Impl {
 
     bool createImage(SharedImage &image, DXGI_FORMAT format, GLenum glFormat, const glm::ivec2 &size, bool writable, std::string &error);
     void destroyImages();
-    void waitIdle();
+    bool waitFence(uint64_t value);
+    bool waitIdle() { return waitFence(fenceValue); }
     void releasePending(int slotIndex);
     void clearStaticBlasCache();
     void destroy();
@@ -446,13 +447,16 @@ static void releaseGrowBuffer(GrowBuffer &buf) {
     buf.size = 0;
 }
 
-void RtShadows::Impl::waitIdle() {
+// Returns false on timeout, wait error or device removal.
+bool RtShadows::Impl::waitFence(uint64_t value) {
     if (!fence || !fenceEvent) {
-        return;
+        return true;
     }
-    if (fence->GetCompletedValue() < fenceValue && SUCCEEDED(fence->SetEventOnCompletion(fenceValue, fenceEvent))) {
-        WaitForSingleObject(fenceEvent, 5000);
+    if (fence->GetCompletedValue() < value &&
+        (FAILED(fence->SetEventOnCompletion(value, fenceEvent)) || WaitForSingleObject(fenceEvent, 5000) != WAIT_OBJECT_0)) {
+        return false;
     }
+    return !device || SUCCEEDED(device->GetDeviceRemovedReason());
 }
 
 void RtShadows::Impl::releasePending(int slotIndex) {
@@ -621,8 +625,9 @@ bool RtShadows::start() {
         return abortStart("the OpenGL driver does not export the external object functions");
     }
 
-    d.d3d12Module = LoadLibraryW(L"d3d12.dll");
-    d.dxgiModule = LoadLibraryW(L"dxgi.dll");
+    // System32 only: the game folder is writable and often holds d3d12/dxgi proxy DLLs.
+    d.d3d12Module = LoadLibraryExW(L"d3d12.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    d.dxgiModule = LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!d.d3d12Module || !d.dxgiModule) {
         return abortStart("d3d12.dll or dxgi.dll cannot be loaded");
     }
@@ -830,7 +835,10 @@ bool RtShadows::beginFrame(const void *scene, const glm::ivec2 &size) {
     }
     auto &d = *_impl;
     if (d.hasScene && scene != d.scene) {
-        d.waitIdle();
+        if (!d.waitIdle()) {
+            fail("the D3D12 fence wait timed out or the device was removed");
+            return false;
+        }
         d.clearStaticBlasCache();
     }
     d.scene = scene;
@@ -891,13 +899,17 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
     }
 
     const int slot = d.slot++ % kSlots;
-    if (d.fence->GetCompletedValue() < d.slotFence[slot] && SUCCEEDED(d.fence->SetEventOnCompletion(d.slotFence[slot], d.fenceEvent))) {
-        WaitForSingleObject(d.fenceEvent, 5000);
+    if (!d.waitFence(d.slotFence[slot])) {
+        fail("the D3D12 fence wait timed out or the device was removed");
+        return false;
     }
     d.releasePending(slot);
 
     if (d.staticBlasCache.size() > kMaxStaticBlasCache) {
-        d.waitIdle();
+        if (!d.waitIdle()) {
+            fail("the D3D12 fence wait timed out or the device was removed");
+            return false;
+        }
         d.clearStaticBlasCache();
     }
 
@@ -1178,12 +1190,19 @@ bool RtShadows::evaluate(const glm::mat4 &viewInv,
     d.glSemaphoreParameterui64vEXT(d.glFence, kGLD3D12FenceValue, &glDone);
     d.glSignalSemaphoreEXT(d.glFence, 0, nullptr, 0, nullptr, nullptr);
     glFlush();
-    d.queue->Wait(d.fence, glDone);
+    if (FAILED(d.queue->Wait(d.fence, glDone))) {
+        fail("the D3D12 queue cannot wait for OpenGL");
+        return false;
+    }
 
     ID3D12CommandList *lists[] = {d.list};
     d.queue->ExecuteCommandLists(1, lists);
     const uint64_t d3dDone = ++d.fenceValue;
-    d.queue->Signal(d.fence, d3dDone);
+    // On failure GL must not wait for d3dDone: nothing would ever signal it.
+    if (FAILED(d.queue->Signal(d.fence, d3dDone))) {
+        fail("the D3D12 queue cannot signal OpenGL");
+        return false;
+    }
     d.slotFence[slot] = d3dDone;
 
     d.glSemaphoreParameterui64vEXT(d.glFence, kGLD3D12FenceValue, &d3dDone);

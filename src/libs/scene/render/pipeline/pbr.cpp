@@ -795,8 +795,6 @@ bool PBRRenderPipeline::applyRtShadows(RtShadows &rtShadows, const RtShadowInput
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
     bool traced = rtShadows.evaluate(inputs.viewInv, inputs.viewProjInv, _rtFrameIndex++,
                                      inputs.lights, inputs.staticMeshes, inputs.dynamicMeshes);
-    _context.resetDrawFramebuffer();
-    _context.resetReadFramebuffer();
     return traced;
 }
 

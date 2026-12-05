@@ -1,3 +1,4 @@
+// Regenerate rtshadows_cs.h: <WindowsSdk>\bin\<version>\x64\dxc.exe -T cs_6_5 -E main -O3 -Fh src/libs/graphics/rtshadows_cs.h -Vn kRtShadowsCSBytecode src/libs/graphics/shaders/rtshadows.hlsl
 cbuffer Constants : register(b0) {
     float4x4 invViewProj;
     float4x4 viewInv;

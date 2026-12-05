@@ -30,7 +30,7 @@ The renderer stays OpenGL. A D3D12 device on the same adapter runs one DXR 1.1 c
 | Shader | `src/libs/graphics/shaders/rtshadows.hlsl` (compiled into `rtshadows_cs.h`) | Reconstructs world position from depth, offsets along the normal, traces 2 rays per light to a small disk around the light, writes visibility per light |
 | Inputs pass | `glsl/f_pbr_rtinputs.glsl` | Copies G-buffer depth (R32F) and eye-space normal (RGBA16F) into the shared images |
 | Scene side | `collectRtShadowCasters()` in `src/libs/scene/graph.cpp`, `rtLightCandidates`, `selectRtShadowLights` | Builds the light list and the caster list for the frame |
-| Pipeline | `PBRRenderPipeline::applyRtShadows()` | Runs after the opaque G-buffer and velocity passes, before `combineOpaqueGeometry` |
+| Pipeline | `PBRRenderPipeline::applyRtShadows()` | Runs after the G-buffer, velocity, SSAO/SSR and SSGI passes, before `combineOpaqueGeometry` |
 | Combine | `glsl/f_pbr_combine.glsl` | Multiplies each selected light's radiance by its mask channel and skips the screen-space contact shadow for that light |
 
 **Mask.** One RGBA8 texture at render resolution; channel `i` holds the visibility (0..1) of selected light `i`.
@@ -51,7 +51,9 @@ skinned on the CPU every frame (`MeshSceneNode::skinnedPositions()`) and uploade
 every frame. Ray bias: normal offset 0.04, `TMin` 0.02, `TMax` = distance to the light sample minus 0.14.
 
 **Fail-safe.** Any initialization or runtime failure (missing DLL, no DXR 1.1, adapter mismatch, allocation or
-mapping failure) disables RT shadows for the session with one warning; rendering continues without the mask.
+mapping failure, a failed queue wait or signal, a shared-fence wait that times out after 5 s, device removal) disables
+RT shadows for the session with one warning; rendering continues without the mask. `d3d12.dll` and `dxgi.dll` are
+loaded from System32 only. The Modern panel starts the backend only when the box is ticked.
 
 ## Measurements
 
@@ -77,8 +79,8 @@ steady-state frames.
 | 11-crowded-cantina-lights | 1440p | 4.58 | 5.35 | +0.77 | 218 | 187 | 4.99 | 5.97 | 15.26 | 16.16 |
 | 12-k2-telos-citadel | 1440p | 4.32 | 6.60 | +2.28 | 232 | 152 | 5.07 | 8.13 | 14.92 | 20.20 |
 
-720p cells are `run 1 / run 2`. Between the two 720p runs the same profile moved by up to 0.2 ms average; 1 % low moved by up to 3 ms between runs, so treat it as
-indicative only.
+720p cells are `run 1 / run 2`. Between the two 720p runs the same profile moved by up to 0.2 ms average; 1 % low
+moved by up to 3 ms between runs, so treat it as indicative only.
 
 ### Suite numbers (whole trace) and loading
 
@@ -94,9 +96,9 @@ indicative only.
 | 12-k2-telos-citadel | 1440p | 4.83 / 5.11 / 68.9 | 7.43 / 8.14 / 112.2 | 441 / 773 |
 
 The first frame after an area load costs about 170 to 230 ms more with RT on (frame 30: TAA 3 to 25 ms, RT 171 to
-235 ms across all runs). That frame builds every static BLAS of the visible area at once (178 to 321 builds, see below). Later
-BLAS builds show up as smaller spikes: in 09-dark-interior the camera move at RT frames 85 and 94 built 53 and 48
-new BLAS, which match the 18 ms and 14 ms frames at trace frames 115 and 124.
+235 ms across all runs). That frame builds every static BLAS of the visible area at once (178 to 321 builds, see
+below). Later BLAS builds show up as smaller spikes: in 09-dark-interior the camera move at RT frames 85 and 94 built
+53 and 48 new BLAS, which match the 18 ms and 14 ms frames at trace frames 115 and 124.
 
 ### Casters and BLAS cache
 
@@ -158,16 +160,14 @@ Checked by reading every capture of both profiles and amplified per-pixel differ
 - The large black area on the cantina floor in `11 b-bar-skylights` is present without RT as well; it is not part
   of this work.
 
-No real bug was found, so no code was changed after Step 3.
-
 ## Known limits
 
 - Models culled from the frame's draw list cast no RT shadow, so off-screen occluders are missing.
 - Dangly meshes are traced in their rest pose.
 - 2 rays per light per pixel with a temporal rotation leave speckle in penumbrae that TAA has to hide.
 - At most 4 lights per frame; further dynamic lights keep the screen-space contact shadow.
-- CPU waits on the shared fence give up after 5 s and carry on; only a hung GPU (TDR) reaches that, and it is not
-  reported as a failure.
+- A CPU wait on the shared fence gives up after 5 s and turns RT shadows off; a GPU hang that long is already a
+  driver reset (TDR) on Windows, so the frames before it are not recovered.
 - Windows with D3D12 DXR tier 1.1 on the same adapter as the GL context only; tested on NVIDIA only.
 - Skinned meshes are skinned on the CPU every frame and their BLAS rebuilt; that cost grows with creature count.
 - The first frame after an area load stalls about 170 to 235 ms while the static BLAS are built.
@@ -182,8 +182,8 @@ No real bug was found, so no code was changed after Step 3.
 
 - Visible gain: only the lightsaber scene shows a difference above the run-to-run noise, and even there it is a
   subtle darkening on character flanks and nearby walls. The other three scenes look the same with RT on.
-- Cost: +0.5 to +1.1 ms per frame at 720p and +0.8 to +2.3 ms at 1440p (17 to 53 % more frame time than `showcase-taa` at 1440p), plus a
-  one-off 170 to 235 ms stall on every area entry.
+- Cost: +0.5 to +1.1 ms per frame at 720p and +0.8 to +2.3 ms at 1440p (17 to 53 % more frame time than
+  `showcase-taa` at 1440p), plus a one-off 170 to 235 ms stall on every area entry.
 
 A Vulkan port would make this vendor-neutral and remove the interop and fence overhead, but it would not change what
 the shadows add to KOTOR's lightmapped scenes. Reconsider the port if a later feature shows a gain clearly above the

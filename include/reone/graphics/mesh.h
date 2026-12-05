@@ -268,11 +268,14 @@ public:
     uint64_t generation() const { return _generation; }
 
 private:
+    static uint64_t nextGeneration();
+
     VertexLayout _vertexLayout;
     std::vector<Face> _faces;
 
     bool _inited {false};
-    uint64_t _generation {0};
+    // Globally unique, so a new Mesh at a reused address never matches an old one.
+    uint64_t _generation {nextGeneration()};
 
     std::vector<Vertex> _vertices;
     std::vector<float> _vertexData;

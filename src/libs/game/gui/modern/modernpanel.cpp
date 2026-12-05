@@ -478,8 +478,13 @@ void ModernPanel::drawGraphicsTab(Game &game) {
         ImGui::SameLine();
         ImGui::TextDisabled("AI anti-aliasing; replaces FXAA");
     }
+    // Probe only when ticked: the check starts the D3D12 backend. A failed start unticks the box and shows why.
     auto &rtShadows = graphics::RtShadows::instance();
-    const char *rtShadowsReason = options.lighting != 1 ? "needs modern lighting" : (rtShadows.available() ? nullptr : rtShadows.unavailableReason().c_str());
+    if (options.lighting == 1 && options.rtShadows && !rtShadows.available()) {
+        options.rtShadows = false;
+    }
+    const std::string &rtShadowsError = rtShadows.unavailableReason();
+    const char *rtShadowsReason = options.lighting != 1 ? "needs modern lighting" : (rtShadowsError.empty() ? nullptr : rtShadowsError.c_str());
     ImGui::BeginDisabled(rtShadowsReason != nullptr);
     ImGui::Checkbox("RT Dynamic Shadows (DXR)", &options.rtShadows);
     ImGui::EndDisabled();

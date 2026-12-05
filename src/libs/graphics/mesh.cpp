@@ -102,11 +102,16 @@ void Mesh::init() {
     _inited = true;
 }
 
+uint64_t Mesh::nextGeneration() {
+    static std::atomic<uint64_t> counter {0};
+    return ++counter;
+}
+
 void Mesh::update(const std::vector<Vertex> &vertices, const std::vector<Face> &faces) {
     checkMainThread();
     _vertices = vertices;
     _faces = faces;
-    ++_generation;
+    _generation = nextGeneration();
     computeVertexDataFromVertices();
     computeFaceData();
     computeAABB();
