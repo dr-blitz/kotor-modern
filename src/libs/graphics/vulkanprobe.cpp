@@ -423,6 +423,10 @@ VulkanProbeResult probeVulkan() {
     }
 
     const auto destroyInstance = resolveProc<PFN_vkDestroyInstance>(getInstanceProcAddr, rawInstance, "vkDestroyInstance");
+    if (!destroyInstance) {
+        result.reason = "vkDestroyInstance symbol missing (instance cannot be destroyed)";
+        return result;
+    }
     VkInstanceGuard instanceGuard(rawInstance, destroyInstance);
 
     const auto enumeratePhysicalDevices =

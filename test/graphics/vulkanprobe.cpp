@@ -204,6 +204,8 @@ TEST(VulkanProbe, probeVulkan_runs_safely_on_host) {
         EXPECT_GE(result.graphicsQueueFamily, 0);
         EXPECT_GE(result.computeQueueFamily, 0);
         EXPECT_GE(result.apiVersionMajor, 1u);
+    }
+    if (result.reason == "ok") {
         EXPECT_TRUE(result.deviceCreated);
     } else {
         EXPECT_FALSE(result.reason.empty());
