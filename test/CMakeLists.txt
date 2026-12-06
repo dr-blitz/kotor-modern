@@ -162,6 +162,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/moduleloading.cpp
     ${TESTS_SOURCE_DIR}/resource/modulemount.cpp
     ${TESTS_SOURCE_DIR}/resource/modulepolicy.cpp
+    ${TESTS_SOURCE_DIR}/resource/modpatcher.cpp
     ${TESTS_SOURCE_DIR}/resource/modsettings.cpp
     ${TESTS_SOURCE_DIR}/resource/replacements.cpp
     ${TESTS_SOURCE_DIR}/resource/format/2dareader.cpp
@@ -299,6 +300,7 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/game/camera_feel.cpp
         ${TESTS_SOURCE_DIR}/game/outfit.cpp
         ${TESTS_SOURCE_DIR}/resource/foldercontainer.cpp
+        ${TESTS_SOURCE_DIR}/resource/modpatcher.cpp
         ${TESTS_SOURCE_DIR}/resource/modsettings.cpp
         ${TESTS_SOURCE_DIR}/crash/dump.cpp
         ${CMAKE_SOURCE_DIR}/src/libs/game/outfit.cpp

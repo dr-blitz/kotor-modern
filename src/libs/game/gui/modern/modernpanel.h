@@ -19,9 +19,11 @@
 #pragma once
 
 #include <array>
+#include <future>
 #include <string>
 
 #include "reone/graphics/options.h"
+#include "reone/resource/modpatcher.h"
 
 namespace reone {
 
@@ -40,6 +42,9 @@ class Game;
  */
 class ModernPanel {
 public:
+    ModernPanel() = default;
+    ~ModernPanel();
+
     /** Frames the performance tab averages over. */
     static constexpr int kMaxFrames = 240;
 
@@ -104,6 +109,14 @@ private:
     int _outfitMember {0};
     /// What the Mods tab last did, shown under the list.
     std::string _modsMessage;
+    /// Tier C isolated patcher runner inputs and last run output.
+    char _patcherExe[512] {};
+    char _patcherSourceDir[512] {};
+    char _patcherModName[128] {};
+    std::future<resource::ModPatchResult> _patcherFuture;
+    bool _patcherRunning {false};
+    std::string _patcherStatus;
+    std::string _patcherLog;
     /// The Console tab's input line, and whether its output follows the tail.
     std::array<char, 512> _consoleInput {};
     bool _scrollConsole {true};

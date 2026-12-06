@@ -95,6 +95,7 @@ set(RESOURCE_HEADERS
     ${RESOURCE_INCLUDE_DIR}/provider/textures.h
     ${RESOURCE_INCLUDE_DIR}/provider/visibilities.h
     ${RESOURCE_INCLUDE_DIR}/provider/walkmeshes.h
+    ${RESOURCE_INCLUDE_DIR}/modpatcher.h
     ${RESOURCE_INCLUDE_DIR}/modsettings.h
     ${RESOURCE_INCLUDE_DIR}/resource.h
     ${RESOURCE_INCLUDE_DIR}/resources.h
@@ -118,6 +119,7 @@ set(RESOURCE_SOURCES
     ${RESOURCE_SOURCE_DIR}/container/rim.cpp
     ${RESOURCE_SOURCE_DIR}/di/module.cpp
     ${RESOURCE_SOURCE_DIR}/director.cpp
+    ${RESOURCE_SOURCE_DIR}/modpatcher.cpp
     ${RESOURCE_SOURCE_DIR}/modsettings.cpp
     ${RESOURCE_SOURCE_DIR}/format/2dareader.cpp
     ${RESOURCE_SOURCE_DIR}/format/2dawriter.cpp
