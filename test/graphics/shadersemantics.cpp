@@ -25,7 +25,7 @@ TEST(OITModelShader, transparent_material_keeps_authored_alpha_and_lighting) {
     auto textureAlpha = shader.find("float diffuseAlpha = mainTexSample.a;");
     auto applyTextureAlpha = shader.find("objectAlpha *= diffuseAlpha;");
     auto lightLoop = shader.find("for (int i = 0; i < uNumLights; ++i)");
-    auto litColor = shader.find("vec3 objectColor = lighting * uColor.rgb * diffuseColor;");
+    auto litColor = shader.find("vec3 objectColor = lighting * modelColor * diffuseColor;");
     auto applyAuthoredAlpha = shader.find("objectColor *= objectAlpha;");
     auto encodeContribution = shader.find("objectAlpha = clamp(rgbToLuma(objectColor), 0.0, 1.0);");
 
@@ -33,6 +33,7 @@ TEST(OITModelShader, transparent_material_keeps_authored_alpha_and_lighting) {
     EXPECT_NE(std::string::npos, applyTextureAlpha);
     EXPECT_NE(std::string::npos, lightLoop);
     EXPECT_NE(std::string::npos, litColor);
+    EXPECT_NE(std::string::npos, shader.find("vec3 modelColor = uColor.rgb;"));
     EXPECT_NE(std::string::npos, applyAuthoredAlpha);
     EXPECT_NE(std::string::npos, encodeContribution);
     EXPECT_LT(textureAlpha, applyTextureAlpha);

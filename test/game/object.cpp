@@ -2631,12 +2631,12 @@ TEST(GUIScaledBorders, should_scale_border_and_hilight_dimensions_equally) {
     gui::GUIClock clock;
     gui::Tooltip tooltip {options};
     gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock, tooltip);
-    guiInstance.setResolution(800, 600);
-    guiInstance.setScaling(gui::GUI::ScalingMode::Scaled);
     TestScaledControl protoRow(guiInstance, engine);
     protoRow.setAuthoredGeometry({100, 100, 200, 40}, 8, 8);
+    // GUI::scale() is only set once a loaded GUI applies its layout; take the factor that layout would use.
+    float scale = gui::computeGuiLayout(options.guiAspect, options.guiAnchor, options.width, options.height, 800, 600, options.guiScale).scaleX;
 
-    protoRow.stretch(guiInstance.scale(), guiInstance.scale());
+    protoRow.stretch(scale, scale);
 
     EXPECT_EQ(protoRow.extent().width, 360);
     EXPECT_EQ(protoRow.extent().height, 72);
