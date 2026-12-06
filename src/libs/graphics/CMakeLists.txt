@@ -71,6 +71,7 @@ set(GRAPHICS_HEADERS
     ${GRAPHICS_INCLUDE_DIR}/types.h
     ${GRAPHICS_INCLUDE_DIR}/uniformbuffer.h
     ${GRAPHICS_INCLUDE_DIR}/uniforms.h
+    ${GRAPHICS_INCLUDE_DIR}/vulkanprobe.h
     ${GRAPHICS_INCLUDE_DIR}/walkmesh.h
     ${GRAPHICS_INCLUDE_DIR}/window.h)
 
@@ -116,6 +117,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/textutil.cpp
     ${GRAPHICS_SOURCE_DIR}/uniformbuffer.cpp
     ${GRAPHICS_SOURCE_DIR}/uniforms.cpp
+    ${GRAPHICS_SOURCE_DIR}/vulkanprobe.cpp
     ${GRAPHICS_SOURCE_DIR}/walkmesh.cpp
     ${GRAPHICS_SOURCE_DIR}/window.cpp)
 

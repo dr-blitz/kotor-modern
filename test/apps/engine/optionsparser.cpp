@@ -273,3 +273,28 @@ TEST(OptionsParser, reads_rt_reflections_from_command_line_configuration_and_qua
     const auto presetOverride = parseOptions({"engine", "--quality", "high", "--rt-reflections", "1"});
     EXPECT_TRUE(presetOverride->graphics.rtReflections);
 }
+
+TEST(OptionsParser, reads_renderer_backend_from_command_line_and_configuration) {
+    TemporaryWorkingDirectory workingDirectory;
+
+    const auto defaults = parseOptions({"engine"});
+    EXPECT_EQ(reone::graphics::RendererBackend::OpenGL, defaults->graphics.rendererBackend);
+
+    EXPECT_EQ(reone::graphics::RendererBackend::Vulkan,
+              parseOptions({"engine", "--renderer", "vulkan"})->graphics.rendererBackend);
+    EXPECT_EQ(reone::graphics::RendererBackend::Vulkan,
+              parseOptions({"engine", "--renderer", "VK"})->graphics.rendererBackend);
+    EXPECT_EQ(reone::graphics::RendererBackend::OpenGL,
+              parseOptions({"engine", "--renderer", "OpenGL"})->graphics.rendererBackend);
+    EXPECT_EQ(reone::graphics::RendererBackend::OpenGL,
+              parseOptions({"engine", "--renderer", "GL"})->graphics.rendererBackend);
+
+    workingDirectory.writeConfig("renderer=vulkan\n");
+    const auto fromConfig = parseOptions({"engine"});
+    EXPECT_EQ(reone::graphics::RendererBackend::Vulkan, fromConfig->graphics.rendererBackend);
+
+    const auto cliOverride = parseOptions({"engine", "--renderer", "opengl"});
+    EXPECT_EQ(reone::graphics::RendererBackend::OpenGL, cliOverride->graphics.rendererBackend);
+
+    EXPECT_THROW(parseOptions({"engine", "--renderer", "invalid"}), std::invalid_argument);
+}

@@ -21,6 +21,7 @@
 #undef min
 #endif
 
+#include "reone/graphics/vulkanprobe.h"
 #include "reone/system/crashreport.h"
 #include "reone/system/logger.h"
 #include "reone/system/logutil.h"
@@ -56,6 +57,11 @@ int main(int argc, char **argv) {
         Logger::instance.init(options->logging.severity, options->logging.channels, kLogFilename);
         installCrashReport(Logger::instance);
         info(kEngineStartupMessage);
+        if (options->graphics.rendererBackend == RendererBackend::Vulkan) {
+            const VulkanProbeResult vkProbe = probeVulkan();
+            info(formatVulkanProbeSummary(vkProbe));
+            warn("Vulkan renderer backend is in Phase 3.2 foundation (hardware probe stage); falling back to OpenGL");
+        }
         Logger::instance.flush();
     } catch (const std::exception &ex) {
         std::cerr << "Error initializing logging: " << ex.what() << std::endl;

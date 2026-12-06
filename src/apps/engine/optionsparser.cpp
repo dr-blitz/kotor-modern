@@ -92,6 +92,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("taa", value<bool>()->default_value(options->graphics.taa), "modern lighting temporal anti-aliasing")                  //
         ("dlaa", value<bool>()->default_value(options->graphics.dlaa), "enable DLAA (needs modern lighting, an RTX card and the Streamline DLLs)") //
         ("quality", value<std::string>()->default_value(""), "quality preset: low, medium or high")                             //
+        ("renderer", value<std::string>()->default_value(""), "graphics backend: opengl (default) or vulkan (Phase 3.2 probe/foundation)") //
         ("lighting", value<int>()->default_value(options->graphics.lighting), "0 classic, 1 modern: baked light, HDR and tone mapping") //
         ("render-scale", value<float>()->default_value(options->graphics.renderScale), "modern lighting internal render scale, 1.0 to 2.0") //
         ("render_scale", value<float>()->default_value(options->graphics.renderScale), "modern lighting internal render scale in configuration") //
@@ -294,6 +295,14 @@ std::unique_ptr<Options> OptionsParser::parse() {
     }
     options->graphics.subsurface = std::clamp(options->graphics.subsurface, 0.0f, 1.0f);
     options->graphics.debugVelocity = vars["debugvelocity"].as<bool>();
+    const std::string rendererText = vars["renderer"].as<std::string>();
+    if (!rendererText.empty()) {
+        const auto backend = parseRendererBackend(boost::to_lower_copy(rendererText));
+        if (!backend) {
+            throw std::invalid_argument("--renderer must be opengl or vulkan, not " + rendererText);
+        }
+        options->graphics.rendererBackend = *backend;
+    }
     options->graphics.textureQuality = static_cast<TextureQuality>(vars["texquality"].as<int>());
     const int shadowResolution = vars["shadowres"].as<int>();
     if (shadowResolution < -1 || shadowResolution > 4) {
