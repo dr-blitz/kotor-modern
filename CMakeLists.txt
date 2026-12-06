@@ -75,6 +75,8 @@ set(GLAD_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/extern/glad/include)
 include_directories(${Boost_INCLUDE_DIRS} ${SDL3_INCLUDE_DIRS} ${MAD_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/extern/glm ${REONE_INCLUDE_DIR} ${GLAD_INCLUDE_DIR} ${IMGUI_DIR})
 
 add_compile_definitions(BOOST_BIND_GLOBAL_PLACEHOLDERS)
+# Boost.JSON accessors default to BOOST_CURRENT_LOCATION, which embeds the build machine's absolute source paths.
+add_compile_definitions(BOOST_DISABLE_CURRENT_LOCATION)
 
 # GLM GTX extensions (euler_angles et al.) are gated behind this define in
 # recent GLM releases; required when a system/vcpkg GLM shadows extern/glm.

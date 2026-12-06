@@ -199,6 +199,10 @@ function Invoke-Package {
     if (-not (Test-NoLocalPaths $materialsSource)) {
         throw 'materials.json still carries a developer path; a release must not'
     }
+    # Source-location strings (__FILE__) in the binary would leak the builder's user folder.
+    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($engineSource)) -match '[A-Za-z]:\\Users\\') {
+        throw 'engine.exe embeds a C:\Users\ build path; a release must not'
+    }
     if (-not (Select-String -LiteralPath $launcherSource -Pattern 'ExecutionPolicy Bypass' -Quiet)) {
         throw 'Patch-KOTOR.bat must invoke PowerShell with -ExecutionPolicy Bypass'
     }
