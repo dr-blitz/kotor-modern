@@ -53,6 +53,12 @@ $repo = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $repo 'build-x64\bin'
 $engineSource = Join-Path $bin 'engine.exe'
 $shaderSource = Join-Path $bin 'shaderpack.erf'
+$materialsSource = @(
+    (Join-Path $bin 'materials.json'),
+    (Join-Path $bin 'modern\materials.json'),
+    (Join-Path $PSScriptRoot 'materials.json')
+) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $materialsSource) { $materialsSource = Join-Path $PSScriptRoot 'materials.json' }
 $patcherSource = Join-Path $PSScriptRoot 'install-steam-patcher.ps1'
 $steamLibrariesSource = Join-Path $PSScriptRoot 'steam-libraries.ps1'
 $launcherSource = Join-Path $PSScriptRoot 'Patch-KOTOR.bat'
@@ -168,6 +174,7 @@ function Test-NoLocalPaths([string]$Path) {
 function Invoke-Package {
     Assert-File $engineSource 'engine.exe'
     Assert-File $shaderSource 'shaderpack.erf'
+    Assert-File $materialsSource 'materials.json'
     Assert-File $patcherSource 'install-steam-patcher.ps1'
     Assert-File $steamLibrariesSource 'steam-libraries.ps1'
     Assert-File $launcherSource 'Patch-KOTOR.bat'
@@ -188,6 +195,9 @@ function Invoke-Package {
     }
     if (-not (Test-NoLocalPaths $launcherSource)) {
         throw 'Patch-KOTOR.bat still carries a developer path; a release must not'
+    }
+    if (-not (Test-NoLocalPaths $materialsSource)) {
+        throw 'materials.json still carries a developer path; a release must not'
     }
     if (-not (Select-String -LiteralPath $launcherSource -Pattern 'ExecutionPolicy Bypass' -Quiet)) {
         throw 'Patch-KOTOR.bat must invoke PowerShell with -ExecutionPolicy Bypass'
@@ -211,6 +221,7 @@ function Invoke-Package {
     foreach ($dll in $dlls) { $payload.Add([pscustomobject]@{ Name = $dll.Name; Source = $dll.FullName; Text = $null }) }
     $payload.Add([pscustomobject]@{ Name = 'engine.exe'; Source = $engineSource; Text = $null })
     $payload.Add([pscustomobject]@{ Name = 'shaderpack.erf'; Source = $shaderSource; Text = $null })
+    $payload.Add([pscustomobject]@{ Name = 'materials.json'; Source = $materialsSource; Text = $null })
 
     $bytes = ($payload | Where-Object { $_.Source } | ForEach-Object { (Get-Item -LiteralPath $_.Source).Length } |
         Measure-Object -Sum).Sum
@@ -277,6 +288,9 @@ function Invoke-Package {
         if (-not (Test-Path -LiteralPath $launcher)) { throw 'Patch-KOTOR.bat did not survive the zip' }
         if (-not (Test-Path -LiteralPath (Join-Path $extracted 'steam-libraries.ps1'))) {
             throw 'steam-libraries.ps1 did not survive the zip'
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $extracted 'materials.json'))) {
+            throw 'materials.json did not survive the zip'
         }
         $launcherText = Get-Content -LiteralPath $launcher -Raw
         foreach ($needle in '%~dp0', 'install-steam-patcher.ps1', 'ExecutionPolicy Bypass') {
@@ -351,6 +365,7 @@ Contents
   engine.exe                  the 64-bit engine (deployed as swkotor.exe or swkotor2.exe)
   *.dll                       the runtime libraries it loads
   shaderpack.erf              its shaders
+  materials.json              per-texture PBR material overrides
   LICENSE                     GPL-3.0
   THIRD_PARTY_LICENSES.txt    notices and license texts for bundled dependencies
   SHA256SUMS.txt              hashes of everything above
