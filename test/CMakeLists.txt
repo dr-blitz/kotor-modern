@@ -142,6 +142,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/shadersemantics.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/txireader.cpp
     ${TESTS_SOURCE_DIR}/graphics/keyframetrack.cpp
+    ${TESTS_SOURCE_DIR}/graphics/vulkanprobe.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
     ${TESTS_SOURCE_DIR}/gui/control/listbox.cpp
     ${TESTS_SOURCE_DIR}/gui/control/imagebutton.cpp
@@ -275,6 +276,7 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/graphics/framelimiter.cpp
         ${TESTS_SOURCE_DIR}/graphics/options.cpp
         ${TESTS_SOURCE_DIR}/graphics/rtshadows.cpp
+        ${TESTS_SOURCE_DIR}/graphics/vulkanprobe.cpp
         ${TESTS_SOURCE_DIR}/graphics/velocity.cpp
         ${TESTS_SOURCE_DIR}/graphics/jitter.cpp
         ${TESTS_SOURCE_DIR}/graphics/taa.cpp

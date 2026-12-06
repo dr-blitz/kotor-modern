@@ -44,6 +44,11 @@ enum class QualityPreset {
     High
 };
 
+enum class RendererBackend {
+    OpenGL = 0,
+    Vulkan = 1
+};
+
 constexpr int kMinFov = 40;
 constexpr int kMaxFov = 120;
 constexpr float kDefaultBloomThreshold = 0.8f;
@@ -75,6 +80,20 @@ inline std::optional<QualityPreset> parseQualityPreset(const std::string &text) 
         return QualityPreset::High;
     }
     return std::nullopt;
+}
+
+inline std::optional<RendererBackend> parseRendererBackend(const std::string &text) {
+    if (text == "opengl" || text == "gl" || text == "0") {
+        return RendererBackend::OpenGL;
+    }
+    if (text == "vulkan" || text == "vk" || text == "1") {
+        return RendererBackend::Vulkan;
+    }
+    return std::nullopt;
+}
+
+inline const char *rendererBackendName(RendererBackend backend) {
+    return backend == RendererBackend::Vulkan ? "vulkan" : "opengl";
 }
 
 /** A vertical field of view in degrees: 0 keeps the engine's own; else 40 to 120. */
@@ -263,6 +282,8 @@ struct GraphicsOptions {
     bool guiHudAtEdges {true};
     /** The kotor-modern panel uses its modern look; off is the plain ImGui theme. */
     bool modernUi {true};
+    /** Graphics backend: OpenGL (default) or Vulkan (Phase 3.2 probe/foundation). */
+    RendererBackend rendererBackend {RendererBackend::OpenGL};
 };
 
 inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {

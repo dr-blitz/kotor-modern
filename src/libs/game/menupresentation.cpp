@@ -91,6 +91,7 @@ const std::string kGUIAspectKey {"guiaspect"};
 const std::string kGUIAnchorKey {"guianchor"};
 const std::string kGUISafeHudKey {"hudsafe"};
 const std::string kModernUiKey {"modernui"};
+const std::string kRendererKey {"renderer"};
 
 // Top-level keys of the main menu's presentation.
 const std::string kMenuSelectorKey {"k2-menu-selector"};
@@ -160,8 +161,8 @@ std::string trim(const std::string &s) {
     return begin == std::string::npos ? "" : s.substr(begin, s.find_last_not_of(" \t\r") - begin + 1);
 }
 
-/** A key and the number to write for it; no number removes the key. */
-using ConfigurationValue = std::pair<std::string, std::optional<std::variant<int, float>>>;
+/** A key and the value to write for it; no value removes the key. */
+using ConfigurationValue = std::pair<std::string, std::optional<std::variant<int, float, std::string>>>;
 
 /**
  * Whether a problem with the configuration has been warned of since it was
@@ -304,7 +305,7 @@ public:
         for (const auto &[key, value] : values) {
             if (value) {
                 std::ostringstream text;
-                std::visit([&text](auto number) { text << number; }, *value);
+                std::visit([&text](const auto &entry) { text << entry; }, *value);
                 written.push_back(key + "=" + text.str());
             }
         }
@@ -630,6 +631,7 @@ void saveGraphicsOptions(const std::filesystem::path &path, const graphics::Grap
                                      {kGUIAnchorKey, static_cast<int>(options.guiAnchor)},
                                      {kGUISafeHudKey, options.guiHudAtEdges ? 0 : 1},
                                      {kModernUiKey, options.modernUi ? 1 : 0},
+                                     {kRendererKey, std::string(graphics::rendererBackendName(options.rendererBackend))},
                                  });
     configuration.write(path);
 }
