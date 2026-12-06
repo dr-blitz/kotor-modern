@@ -122,6 +122,7 @@ private:
         std::shared_ptr<graphics::Texture> cbAutoExposure;
         std::shared_ptr<graphics::Texture> cbAutoExposureHistory;
         std::shared_ptr<graphics::Texture> cbTaaHistory;
+        std::shared_ptr<graphics::Texture> cbRtLitHistory;
         std::shared_ptr<graphics::Texture> cbPing;
         std::shared_ptr<graphics::Texture> cbPingHalf;
         std::shared_ptr<graphics::Texture> cbPong;
@@ -150,6 +151,7 @@ private:
         std::shared_ptr<graphics::Framebuffer> fbAutoExposure;
         std::shared_ptr<graphics::Framebuffer> fbAutoExposureHistory;
         std::shared_ptr<graphics::Framebuffer> fbTaaHistory;
+        std::shared_ptr<graphics::Framebuffer> fbRtLitHistory;
         std::shared_ptr<graphics::Framebuffer> fbPing;
         std::shared_ptr<graphics::Framebuffer> fbPingHalf;
         std::shared_ptr<graphics::Framebuffer> fbPong;
@@ -178,10 +180,17 @@ private:
     glm::vec3 _currCameraPos {0.0f};
     glm::vec3 _currCameraForward {0.0f, 0.0f, -1.0f};
 
-    /** The combine reads the RT shadow mask this frame; channel k shadows shader light _rtShadowLightIndices[k]. */
+    /** The combine reads the RT shadow/reflection textures this frame; channel k shadows shader light _rtShadowLightIndices[k]. */
     bool _rtShadowsActive {false};
+    bool _rtReflectionsActive {false};
     glm::vec4 _rtShadowLightIndices {-1.0f};
     uint32_t _rtFrameIndex {0};
+    bool _rtLitHistoryValid {false};
+    glm::mat4 _rtPrevView {1.0f};
+    glm::mat4 _rtPrevViewProj {1.0f};
+    glm::vec3 _rtPrevCameraPos {0.0f};
+    glm::vec3 _rtPrevCameraForward {0.0f, 0.0f, -1.0f};
+    bool _rtHasPrevCamera {false};
 
     void initRenderTargets();
     void initSSAOSamples();
@@ -192,7 +201,8 @@ private:
     void renderSSGI();
     bool giActive() const;
     void applyDLAA(graphics::Dlaa &dlaa);
-    bool applyRtShadows(graphics::RtShadows &rtShadows, const RtShadowInputs &inputs);
+    graphics::RtEvaluateResult applyRtEffects(graphics::RtShadows &rtShadows, const RtShadowInputs &inputs);
+    void captureRtLitHistory(const RtShadowInputs &inputs);
     void applyTAA();
     void drawVelocity(graphics::Framebuffer &dst, float debugGain);
     void applyBloom(graphics::Texture &scene, graphics::Framebuffer &destination, float threshold, float intensity);

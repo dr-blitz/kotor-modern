@@ -231,6 +231,8 @@ struct GraphicsOptions {
     bool contactShadows {true};
     /** Modern lighting only: ray-traced dynamic point light shadows via DXR 1.1. */
     bool rtShadows {false};
+    /** Modern lighting only: selective ray-traced reflections on glossy/metallic surfaces via DXR 1.1. */
+    bool rtReflections {false};
     /** Modern lighting only: light size multiplier of the soft shadow penumbra, 0 (plain filtered edge) to 4. */
     float shadowSoftness {1.0f};
     /** Modern lighting only: a lit lightsaber casts its blade colour as a point light, 0 off to 2. */
@@ -280,6 +282,7 @@ inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {
         options.ssgi = 0.0f;
         options.contactShadows = false;
         options.rtShadows = false;
+        options.rtReflections = false;
         options.shadowSoftness = 0.0f;
         options.materialDetail = 0.0f;
         options.parallax = 0.0f;
@@ -302,6 +305,7 @@ inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {
         options.ssgi = 0.0f;
         options.contactShadows = false;
         options.rtShadows = false;
+        options.rtReflections = false;
         options.materialDetail = 1.0f;
         options.parallax = 0.5f;
         options.subsurface = 0.5f;
@@ -323,6 +327,7 @@ inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {
         options.ssgi = 1.5f;
         options.contactShadows = true;
         options.rtShadows = false;
+        options.rtReflections = false;
         options.materialDetail = 1.3f;
         options.parallax = 1.0f;
         options.subsurface = 0.8f;

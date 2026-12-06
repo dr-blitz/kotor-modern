@@ -480,8 +480,9 @@ void ModernPanel::drawGraphicsTab(Game &game) {
     }
     // Probe only when ticked: the check starts the D3D12 backend. A failed start unticks the box and shows why.
     auto &rtShadows = graphics::RtShadows::instance();
-    if (options.lighting == 1 && options.rtShadows && !rtShadows.available()) {
+    if (options.lighting == 1 && (options.rtShadows || options.rtReflections) && !rtShadows.available()) {
         options.rtShadows = false;
+        options.rtReflections = false;
     }
     const std::string &rtShadowsError = rtShadows.unavailableReason();
     const char *rtShadowsReason = options.lighting != 1 ? "needs modern lighting" : (rtShadowsError.empty() ? nullptr : rtShadowsError.c_str());
@@ -497,6 +498,19 @@ void ModernPanel::drawGraphicsTab(Game &game) {
     } else {
         ImGui::SameLine();
         ImGui::TextDisabled("ray-traced dynamic point light shadows");
+    }
+    ImGui::BeginDisabled(rtShadowsReason != nullptr);
+    ImGui::Checkbox("RT Reflections (DXR)", &options.rtReflections);
+    ImGui::EndDisabled();
+    if (rtShadowsReason) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", rtShadowsReason);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("unavailable: %s", rtShadowsReason);
+    } else {
+        ImGui::SameLine();
+        ImGui::TextDisabled("selective DXR reflections on glossy/metallic surfaces");
     }
     ImGui::Checkbox("SSAO (PBR pipeline)", &options.ssao);
     ImGui::Checkbox("SSR (PBR pipeline)", &options.ssr);

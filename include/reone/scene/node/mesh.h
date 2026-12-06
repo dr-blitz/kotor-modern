@@ -86,6 +86,7 @@ public:
     void setEnvironmentMap(std::shared_ptr<graphics::Texture> texture) override;
     void setAlpha(float alpha) { _alpha = alpha; }
     void setSelfIllumColor(glm::vec3 color) { _selfIllumColor = std::move(color); }
+    const glm::vec3 &selfIllumColor() const { return _selfIllumColor; }
     /**
      * Draws this mesh as a beam: a translucent shadow its silhouette casts
      * away from \p target, in place of the mesh itself.

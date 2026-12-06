@@ -84,6 +84,11 @@ struct RtShadowInputs {
     std::vector<graphics::RtSelectedLight> lights;
     std::vector<graphics::RtStaticMeshRef> staticMeshes;
     std::vector<graphics::RtDynamicMeshData> dynamicMeshes;
+    bool reflections {false};
+    glm::vec3 cameraPos {0.0f};
+    glm::vec3 worldAmbient {0.2f};
+    glm::mat4 view {1.0f};
+    glm::mat4 viewProj {1.0f};
     glm::mat4 viewInv {1.0f};
     glm::mat4 viewProjInv {1.0f};
 };
