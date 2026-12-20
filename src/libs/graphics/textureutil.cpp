@@ -17,6 +17,10 @@
 
 #include "reone/graphics/textureutil.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
 #include "reone/graphics/dxtutil.h"
 #include "reone/system/checkutil.h"
 
@@ -78,6 +82,10 @@ static int getBytesPerPixel(PixelFormat format) {
 
 void convertGridTextureToArray(Texture &texture, int numX, int numY) {
     checkEqual("layers size", static_cast<int>(texture.layers().size()), 1);
+    // Frames under a pixel across or down leave the texture one image.
+    if (numX < 1 || numY < 1 || texture.width() / numX < 1 || texture.height() / numY < 1) {
+        return;
+    }
     if (isCompressed(texture.pixelFormat())) {
         PixelFormat newFormat;
         decompressLayer(
@@ -116,16 +124,113 @@ void convertGridTextureToArray(Texture &texture, int numX, int numY) {
         std::move(frameLayers));
 }
 
+void keepFirstFrame(Texture &texture) {
+    if (!texture.is2DArray() || texture.layers().empty()) {
+        return;
+    }
+    std::vector<Texture::Layer> first {texture.layers().front()};
+    texture.setType(TextureType::TwoDim);
+    texture.setPixels(texture.width(), texture.height(), texture.pixelFormat(), std::move(first));
+}
+
 int getCycleFrame(const Texture &texture, double time) {
     const Texture::Features &features = texture.features();
     if (features.procedureType != Texture::ProcedureType::Cycle) {
         return 0;
     }
-    const int frameCount = features.numX * features.numY;
-    if (frameCount <= 0 || !(features.fps > 0.0f) || !(time >= 0.0)) {
+    // The frames are the layers of an array, or a cube map's frames; a
+    // texture left one image shows only it.
+    int64_t framesHeld = 0;
+    if (texture.is2DArray()) {
+        framesHeld = static_cast<int64_t>(texture.layers().size());
+    } else if (texture.isCubeMap()) {
+        framesHeld = texture.numCubeFrames();
+    } else {
+        return 0;
+    }
+    const int frameCount = static_cast<int>(std::min<int64_t>(static_cast<int64_t>(features.numX) * features.numY, framesHeld));
+    if (frameCount <= 0 || !(features.fps > 0.0f) || !std::isfinite(features.fps) || !(time >= 0.0) || !std::isfinite(time)) {
         return 0;
     }
     return static_cast<int>(std::fmod(time * features.fps, static_cast<double>(frameCount)));
+}
+
+std::shared_ptr<Texture> copyFillingHiddenColor(const Texture &texture, Texture::Properties properties) {
+    const int width = texture.width();
+    const int height = texture.height();
+    if (!texture.is2D() || width <= 0 || height <= 0 || texture.layers().empty() || !texture.layers().front().pixels) {
+        return nullptr;
+    }
+    Texture::Layer layer {texture.layers().front().pixels, {}};
+    PixelFormat format = texture.pixelFormat();
+    if (isCompressed(format)) {
+        decompressLayer(width, height, layer, format, format);
+    }
+    const size_t numPixels = static_cast<size_t>(width) * height;
+    if ((format != PixelFormat::RGBA8 && format != PixelFormat::BGRA8) || layer.pixels->size() < 4 * numPixels) {
+        return nullptr;
+    }
+    std::vector<uint8_t> pixels(layer.pixels->begin(), layer.pixels->begin() + 4 * numPixels);
+    if (format == PixelFormat::BGRA8) {
+        for (size_t i = 0; i < numPixels; ++i) {
+            std::swap(pixels[4 * i], pixels[4 * i + 2]);
+        }
+    }
+
+    // Each pass gives the hidden pixels beside a coloured one the mean colour
+    // of their coloured neighbours, so the colour spreads one ring a pass.
+    std::vector<bool> coloured(numPixels);
+    for (size_t i = 0; i < numPixels; ++i) {
+        coloured[i] = pixels[4 * i + 3] != 0;
+    }
+    bool spreading = true;
+    while (spreading) {
+        spreading = false;
+        std::vector<size_t> reached;
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const size_t index = static_cast<size_t>(y) * width + x;
+                if (coloured[index]) {
+                    continue;
+                }
+                int sum[3] {0, 0, 0};
+                int count = 0;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int nx = x + dx;
+                        const int ny = y + dy;
+                        if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= width || ny >= height) {
+                            continue;
+                        }
+                        const size_t neighbour = static_cast<size_t>(ny) * width + nx;
+                        if (!coloured[neighbour]) {
+                            continue;
+                        }
+                        for (int c = 0; c < 3; ++c) {
+                            sum[c] += pixels[4 * neighbour + c];
+                        }
+                        ++count;
+                    }
+                }
+                if (count == 0) {
+                    continue;
+                }
+                for (int c = 0; c < 3; ++c) {
+                    pixels[4 * index + c] = static_cast<uint8_t>(sum[c] / count);
+                }
+                reached.push_back(index);
+            }
+        }
+        for (size_t index : reached) {
+            coloured[index] = true;
+        }
+        spreading = !reached.empty();
+    }
+
+    auto copy = std::make_shared<Texture>(texture.name(), TextureType::TwoDim, std::move(properties));
+    copy->setFeatures(texture.features());
+    copy->setPixels(width, height, PixelFormat::RGBA8, Texture::Layer {std::make_shared<ByteBuffer>(pixels.begin(), pixels.end())});
+    return copy;
 }
 
 glm::ivec2 getImageSize(const Texture &texture) {

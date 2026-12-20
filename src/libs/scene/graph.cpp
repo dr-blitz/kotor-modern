@@ -571,6 +571,16 @@ static void collectRtShadowCasters(const std::vector<MeshSceneNode *> &meshes, R
 static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
 static constexpr float kForceSightFogGrey = 0.65f;
 
+void SceneGraph::takeRenderPipeline(SceneGraph &other) {
+    _renderPipeline = std::move(other._renderPipeline);
+    _renderPipelineSize = other._renderPipelineSize;
+    _renderPipelinePbr = other._renderPipelinePbr;
+    _renderPipelineShadowRes = other._renderPipelineShadowRes;
+    _renderPipelineSsao = other._renderPipelineSsao;
+    _renderPipelineSsr = other._renderPipelineSsr;
+    _renderPipelineLighting = other._renderPipelineLighting;
+}
+
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Targets are sized once, and SSAO/SSR/shadow maps are allocated in init.
     // A change of those, or of Retro versus PBR, builds another pipeline.
@@ -645,12 +655,15 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 light.multiplier = _activeLights[i]->multiplier() * _activeLights[i]->strength();
                 light.radius = _activeLights[i]->radius();
                 light.ambientOnly = static_cast<int>(_activeLights[i]->modelNode().light()->ambientOnly);
-                int dynamicType = _activeLights[i]->modelNode().light()->dynamicType;
+                light.dynamicType = _activeLights[i]->modelNode().light()->dynamicType;
+                light.fade = _activeLights[i]->strength();
                 if (_graphicsOpt.lighting == 1 && _activeLights[i]->modelNode().name() == "dynamic_light") {
-                    // Runtime DynamicLight (saber glow, blaster bolts, placeable lamps) is not baked into lightmaps.
-                    dynamicType = 1;
+                    // Runtime DynamicLight (saber glow, blaster bolts, placeable lamps) is not baked into lightmaps,
+                    // and carries its strength (e.g. the saberlight slider) in the multiplier, which unscaled
+                    // creature surfaces would otherwise ignore.
+                    light.dynamicType = 1;
+                    light.fade = light.multiplier;
                 }
-                light.dynamicType = dynamicType;
             }
             if (rtEnabled && rtShadowsOpt) {
                 rtCandidates = rtLightCandidates(globals.lights, globals.numLights);
@@ -1369,9 +1382,11 @@ const SceneGraph::FloorStacking &SceneGraph::floorStacking() const {
         }
     }
     if (stacking.area) {
-        debug("Scene '" + _name + "' lays floors over floors: " +
-              (stacking.rooms.empty() ? std::string("rooms lay floors over one another")
-                                      : std::to_string(stacking.rooms.size()) + " rooms lay floors over their own"));
+        if (stacking.rooms.empty()) {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: rooms lay floors over one another", _name);
+        } else {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: %d rooms lay floors over their own", _name, stacking.rooms.size());
+        }
     }
     _floorStacking = std::move(stacking);
     return *_floorStacking;

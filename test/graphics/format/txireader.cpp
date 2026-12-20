@@ -95,12 +95,12 @@ TEST(TxiReader, should_handle_malformed_coords_and_invalid_numbers) {
         EXPECT_TRUE(reader.features().lowerRightCoords.empty());
     }
 
-    // Short coord lines (< 3 tokens) and non-numeric coord tokens must reset to State::None
+    // A short coord line is padded with zeros and a non-numeric one reads as zeros; neither stops the list
     {
         auto txiBytes = StringBuilder()
                             .append("upperleftcoords 2\n")
                             .append("0.1 0.2\n")
-                            .append("lowerrightcoords 2\n")
+                            .append("\n")
                             .append("foo bar baz\n")
                             .append("decal 1\n")
                             .string();
@@ -108,16 +108,20 @@ TEST(TxiReader, should_handle_malformed_coords_and_invalid_numbers) {
         auto reader = TxiReader();
 
         EXPECT_NO_THROW(reader.load(txi));
-        EXPECT_TRUE(reader.features().decal);
-        EXPECT_TRUE(reader.features().upperLeftCoords.empty());
-        EXPECT_TRUE(reader.features().lowerRightCoords.empty());
+        const auto &features = reader.features();
+        EXPECT_TRUE(features.decal);
+        ASSERT_EQ(features.upperLeftCoords.size(), 2u);
+        EXPECT_FLOAT_EQ(features.upperLeftCoords[0].x, 0.1f);
+        EXPECT_FLOAT_EQ(features.upperLeftCoords[0].y, 0.2f);
+        EXPECT_FLOAT_EQ(features.upperLeftCoords[0].z, 0.0f);
+        EXPECT_EQ(features.upperLeftCoords[1], glm::vec3(0.0f));
+        EXPECT_TRUE(features.lowerRightCoords.empty());
     }
 
     // Invalid numeric scalar values must not throw and must not block subsequent lines
     {
         auto txiBytes = StringBuilder()
                             .append("wateralpha not_a_float\n")
-                            .append("upperleftcoords bad\n")
                             .append("cube invalid\n")
                             .append("decal 1\n")
                             .string();
@@ -129,6 +133,22 @@ TEST(TxiReader, should_handle_malformed_coords_and_invalid_numbers) {
         EXPECT_FLOAT_EQ(features.waterAlpha, -1.0f);
         EXPECT_FALSE(features.cube);
         EXPECT_TRUE(features.decal);
+    }
+
+    // A list without a count runs to endlist
+    {
+        auto txiBytes = StringBuilder()
+                            .append("upperleftcoords bad\n")
+                            .append("0.5 0.5 0\n")
+                            .append("endlist\n")
+                            .append("decal 1\n")
+                            .string();
+        auto txi = MemoryInputStream(txiBytes);
+        auto reader = TxiReader();
+
+        EXPECT_NO_THROW(reader.load(txi));
+        ASSERT_EQ(reader.features().upperLeftCoords.size(), 1u);
+        EXPECT_TRUE(reader.features().decal);
     }
 
     // Valid coords still parse as expected
@@ -154,7 +174,7 @@ TEST(TxiReader, should_handle_malformed_coords_and_invalid_numbers) {
         EXPECT_TRUE(features.decal);
     }
 
-    // Overflow and excessive coord counts must not reserve/allocate or enter coord state
+    // Overflow and excessive coord counts must not reserve/allocate up front; the lines after are coordinates
     {
         auto txiBytes = StringBuilder()
                             .append("upperleftcoords 999999999999\n")
@@ -167,10 +187,9 @@ TEST(TxiReader, should_handle_malformed_coords_and_invalid_numbers) {
 
         EXPECT_NO_THROW(reader.load(txi));
         const auto &features = reader.features();
-        EXPECT_EQ(features.upperLeftCoords.capacity(), 0u);
-        EXPECT_EQ(features.lowerRightCoords.capacity(), 0u);
-        EXPECT_TRUE(features.upperLeftCoords.empty());
+        EXPECT_EQ(features.upperLeftCoords.size(), 3u);
+        EXPECT_LT(features.upperLeftCoords.capacity(), 1024u);
         EXPECT_TRUE(features.lowerRightCoords.empty());
-        EXPECT_TRUE(features.decal);
+        EXPECT_FALSE(features.decal);
     }
 }

@@ -32,6 +32,7 @@ set(RESOURCE_HEADERS
     ${RESOURCE_INCLUDE_DIR}/dialog.h
     ${RESOURCE_INCLUDE_DIR}/director.h
     ${RESOURCE_INCLUDE_DIR}/exception/notfound.h
+    ${RESOURCE_INCLUDE_DIR}/exception/readfailed.h
     ${RESOURCE_INCLUDE_DIR}/replacementresources.h
     ${RESOURCE_INCLUDE_DIR}/replacements.h
     ${RESOURCE_INCLUDE_DIR}/format/2dareader.h
@@ -186,4 +187,4 @@ add_library(resource STATIC ${RESOURCE_HEADERS} ${RESOURCE_SOURCES} ${CLANG_FORM
 set_target_properties(resource PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
 set_target_properties(resource PROPERTIES DEBUG_POSTFIX "d")
 target_precompile_headers(resource PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
-target_link_libraries(resource PRIVATE movie graphics ${Boost_JSON_LIBRARY})
+target_link_libraries(resource PRIVATE movie graphics system ${Boost_JSON_LIBRARY})

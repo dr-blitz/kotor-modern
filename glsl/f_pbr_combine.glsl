@@ -121,7 +121,8 @@ void main() {
     bool shadowsEnabled;
     bool fogEnabled;
     bool lightmapped;
-    unpackGeometryFeatures(lightmapSample.a, envmapped, shadowsEnabled, fogEnabled, lightmapped);
+    bool unscaledLights;
+    unpackGeometryFeatures(lightmapSample.a, envmapped, shadowsEnabled, fogEnabled, lightmapped, unscaledLights);
     environment *= int(envmapped);
 #ifdef R_LIGHTING_MODERN
     if (uRTReflectionsEnabled > 0.5) {
@@ -200,7 +201,7 @@ void main() {
                     continue;
                 }
                 float attenuation = lightAttenuationModern(uLights[i], lightDist);
-                vec3 radiance = uLights[i].multiplier * attenuation * gammaToLinear(uLights[i].color.rgb);
+                vec3 radiance = lightScale(uLights[i], unscaledLights) * attenuation * gammaToLinear(uLights[i].color.rgb);
 #ifdef R_LIGHTING_MODERN
                 // A ray-traced light is shadowed by its RT visibility and needs no contact shadow march.
                 bool rtShadowed = false;
@@ -243,6 +244,10 @@ void main() {
                     vec3 kD = vec3(1.0) - F;
                     kD *= 1.0 - metallic;
 
+                    // An unscaled light gives a white surface facing it its
+                    // colour, as in Retro, so its diffuse share is not
+                    // divided by pi; its highlight keeps PBR's scale.
+                    float diffuseScale = unscaledLights ? 1.0 : 1.0 / PI;
 #ifdef R_LIGHTING_MODERN
                     if (!bakedStaticLight) {
                         // Skin: the cosine wraps past the terminator and the wrapped part is tinted warm, standing in
@@ -251,10 +256,12 @@ void main() {
                         float wrap = 0.5 * uSubsurface;
                         float wrapped = skin ? clamp((dot(normal, L) + wrap) / (1.0 + wrap), 0.0, 1.0) : NdotL;
                         vec3 diffuseTerm = NdotL + (wrapped - NdotL) * vec3(1.0, 0.35, 0.2);
+                        // Every surface keeps PBR's 1/pi here, unscaled or not: modern exposure and tone mapping are
+                        // calibrated to it, and characters wash out without it.
                         directD += kD / PI * radiance * diffuseTerm;
                     }
 #else
-                    directD += kD / PI * radiance * NdotL;
+                    directD += kD * diffuseScale * radiance * NdotL;
 #endif
                     directS += spec * radiance * NdotL;
                 }
@@ -297,7 +304,6 @@ void main() {
     color = max(color, vec3(0.0));
     color = mix(color, gammaToLinear(uFogColor.rgb), fog);
 
-    float alpha = step(0.0001, mainTexSample.a);
     // Bloom source: what exceeds a luminance threshold on the HDR radiance of self-illuminated surfaces.
     vec3 hilights = selfillumed * smoothstep(0.8, 1.0, rgbToLuma(color)) * color;
 #else
@@ -311,10 +317,12 @@ void main() {
     }
     color = mix(color, uFogColor.rgb, fog);
 
-    float alpha = step(0.0001, mainTexSample.a);
     vec3 hilights = selfillumed * step(0.95, color) * color;
 #endif
 
-    fragColor = vec4(color, alpha);
+    // Every pixel that reaches here has a surface drawn, which covers what
+    // is behind it; an environment-mapped surface's texture alpha is its
+    // reflection mask, not its cover.
+    fragColor = vec4(color, 1.0);
     fragHilights = vec4(hilights, 0.0);
 }

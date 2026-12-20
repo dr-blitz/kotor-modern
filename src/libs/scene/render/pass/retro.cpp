@@ -18,6 +18,7 @@
 #include "reone/scene/render/pass/retro.h"
 
 #include "reone/graphics/context.h"
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/material.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
@@ -86,64 +87,6 @@ void RetroRenderPass::withMaterialAppliedToContext(const Material &material, std
     if (material.polygonMode && *material.polygonMode != prevPolygonMode) {
         _context.popPolygonMode();
     }
-}
-
-int RetroRenderPass::materialFeatureMask(const Material &material) const {
-    int mask = 0;
-    const auto &textures = material.textures;
-    if (auto mainTexture = material.mainTexture()) {
-        const auto &mainTex = mainTexture->get();
-        switch (mainTex.features().blending) {
-        case Texture::Blending::PunchThrough:
-            mask |= UniformsFeatureFlags::hashedalphatest;
-            break;
-        case Texture::Blending::Additive:
-            if (textures.count(TextureUnits::envMap) == 0 &&
-                textures.count(TextureUnits::envMapCube) == 0) {
-                mask |= UniformsFeatureFlags::premulalpha;
-            }
-            break;
-        default:
-            break;
-        }
-        if (mainTex.features().waterAlpha != -1.0f) {
-            mask |= UniformsFeatureFlags::water;
-        }
-    }
-    if (textures.count(TextureUnits::mainTexArray) > 0) {
-        mask |= UniformsFeatureFlags::maintexarray;
-    }
-    if (textures.count(TextureUnits::lightmap) > 0) {
-        mask |= UniformsFeatureFlags::lightmap;
-    }
-    if (textures.count(TextureUnits::envMap) > 0) {
-        mask |= UniformsFeatureFlags::envmap;
-    }
-    if (textures.count(TextureUnits::envMapCube) > 0) {
-        mask |= UniformsFeatureFlags::envmap | UniformsFeatureFlags::envmapcube;
-    }
-    if (textures.count(TextureUnits::normalMap) > 0) {
-        mask |= UniformsFeatureFlags::normalmap;
-    }
-    if (textures.count(TextureUnits::bumpMapArray) > 0) {
-        mask |= UniformsFeatureFlags::bumpmap;
-    }
-    if (material.staticObject) {
-        mask |= UniformsFeatureFlags::staticobj;
-    }
-    if (material.shellOffset != 0.0f) {
-        mask |= UniformsFeatureFlags::shell;
-    }
-    if (material.forceGlow) {
-        mask |= UniformsFeatureFlags::forceglow;
-    }
-    if (material.affectedByShadows) {
-        mask |= UniformsFeatureFlags::shadows;
-    }
-    if (material.affectedByFog) {
-        mask |= UniformsFeatureFlags::fog;
-    }
-    return mask;
 }
 
 void RetroRenderPass::drawSkinned(Mesh &mesh,
@@ -314,13 +257,14 @@ void RetroRenderPass::drawAABB(const std::vector<glm::vec4> &corners) {
 
 void RetroRenderPass::applyMaterialToLocals(const Material &material,
                                             LocalUniforms &locals) {
-    locals.featureMask |= materialFeatureMask(material);
+    locals.featureMask |= material.featureMask();
     locals.uv = material.uv;
     locals.color = material.color;
     locals.ambientColor = glm::vec4 {material.ambientColor, 0.0f};
     locals.diffuseColor = glm::vec4 {material.diffuseColor, 0.0f};
     locals.selfIllumColor = glm::vec4(material.selfIllumColor, 1.0f);
     locals.forceSightColor = material.forceSightColor;
+    locals.illumination = material.illumination;
     locals.shellOffset = material.shellOffset;
     if (auto mainTexture = material.mainTexture()) {
         const auto &mainTex = mainTexture->get();
@@ -343,26 +287,19 @@ void RetroRenderPass::drawImage(Texture &texture,
                                 glm::mat3x4 uv,
                                 ImageAlphaMode alphaMode,
                                 int frame) {
-    _uniforms.setLocals([&position, &color, &uv, &scale, frame](auto &locals) {
-        locals.reset();
-        locals.model = glm::translate(glm::vec3(position.x, position.y, 0.0f));
-        locals.model *= glm::scale(glm::vec3(scale.x, scale.y, 1.0f));
-        locals.uv = std::move(uv);
-        locals.color = std::move(color);
-        locals.mainTexFrame = frame;
-    });
-    // A texture of frames is drawn one frame at a time.
-    if (texture.is2DArray()) {
-        _context.useProgram(_shaderRegistry.get(ShaderProgramId::mvpTextureArray));
-        _context.bindTexture(texture, TextureUnits::mainTexArray);
-    } else {
-        const char *programId = alphaMode == ImageAlphaMode::Sharpen
-                                    ? ShaderProgramId::mvpIcon
-                                    : ShaderProgramId::mvpTexture;
-        _context.useProgram(_shaderRegistry.get(programId));
-        _context.bindTexture(texture, TextureUnits::mainTex);
-    }
-    _meshRegistry.get(MeshName::quad).draw(_statistic);
+    const glm::mat4 transform = glm::translate(glm::vec3(position.x, position.y, 0.0f)) * glm::scale(glm::vec3(scale.x, scale.y, 1.0f));
+    const char *program = alphaMode == ImageAlphaMode::Sharpen ? ShaderProgramId::mvpIcon : ShaderProgramId::mvpTexture;
+    drawImageQuad(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic, texture, transform, color, program, uv, frame,
+                  alphaMode == ImageAlphaMode::Premultiplied);
+}
+
+void RetroRenderPass::drawImages(Texture *texture,
+                                 const std::vector<ImageQuad> &quads,
+                                 glm::vec4 color,
+                                 ImageAlphaMode alphaMode,
+                                 int frame) {
+    graphics::drawImages(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic,
+                         texture, quads, color, alphaMode == ImageAlphaMode::Sharpen, frame);
 }
 
 void RetroRenderPass::drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) {

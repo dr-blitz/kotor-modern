@@ -49,6 +49,7 @@
 #include "reone/game/gui/crafting.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/areaofeffect.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/encounter.h"
 #include "reone/game/object/item.h"
@@ -3848,6 +3849,13 @@ static Variable GetLastUsedBy(const std::vector<Variable> &args, const RoutineCo
     if (const Variable *usedBy = ctx.execution.findArg(ArgKind::LastUsedBy)) {
         return *usedBy;
     }
+    // Outside OnUsed, the placeable's last user: a conversation the use
+    // starts tests it in its conditions.
+    const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
+    auto caller = callerArg ? ctx.game.getObjectById(callerArg->objectId) : nullptr;
+    if (caller && caller->type() == ObjectType::Placeable) {
+        return Variable::ofObject(static_cast<const Placeable &>(*caller).lastUsedBy());
+    }
     return Variable::ofObject(kObjectInvalid);
 }
 
@@ -4022,7 +4030,7 @@ static void doObjectAction(Creature &caller, const std::shared_ptr<Object> &obje
         break;
     }
     default:
-        debug(str(boost::format("Unsupported object action: %d") % static_cast<int>(action)), LogChannel::Script);
+        debug(LogChannel::Script, "Unsupported object action: %d", static_cast<int>(action));
         break;
     }
 }
@@ -7644,8 +7652,7 @@ static void applyGlobalNumberDelta(
 
     int64_t result = static_cast<int64_t>(ctx.game.getGlobalNumber(identifier)) + delta;
     if (result < kMinGlobalNumber || result > kMaxGlobalNumber) {
-        debug(str(boost::format("Global number out of range: %s %d") % identifier % result),
-              LogChannel::Script);
+        debug(LogChannel::Script, "Global number out of range: %s %d", identifier, result);
         return;
     }
     ctx.game.setGlobalNumber(identifier, static_cast<int>(result));

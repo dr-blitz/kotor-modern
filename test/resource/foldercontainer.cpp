@@ -24,6 +24,7 @@
 #include <string>
 
 #include "reone/resource/container/folder.h"
+#include "reone/resource/exception/readfailed.h"
 #include "reone/resource/format/erfwriter.h"
 #include "reone/resource/replacementresources.h"
 #include "reone/resource/replacements.h"
@@ -154,7 +155,7 @@ TEST(FolderContainer, MissingOrNonDirectoryRootDoesNotThrowAndStaysEmpty) {
     EXPECT_TRUE(fileContainer.resourceIds().empty());
 }
 
-TEST(FolderContainer, VanishedFileReturnsNulloptAndFindExcludingOwnersFallsBack) {
+TEST(FolderContainer, VanishedModFileFallsBackAndVanishedGameFileFailsTheLookup) {
     TempDir dir;
     const fs::path baseDir = dir.path() / "base";
     const fs::path modDir = dir.path() / "mod";
@@ -170,21 +171,21 @@ TEST(FolderContainer, VanishedFileReturnsNulloptAndFindExcludingOwnersFallsBack)
     resources.addFolder(modDir, ResourceOwner::Mod);
     resources.addFolder(excludedDir, ResourceOwner::ActiveModule);
 
-    auto initial = resources.findExcludingOwners(id, {ResourceOwner::ActiveModule});
+    auto initial = resources.detached({ResourceOwner::ActiveModule})->find(id);
     ASSERT_TRUE(initial.has_value());
     EXPECT_EQ(std::string(initial->data.begin(), initial->data.end()), "mod-bytes");
 
     // Remove winning mod file after mounting to exercise vanished-file resilience.
     fs::remove(modDir / "shared.txt");
 
-    auto fallback = resources.findExcludingOwners(id, {ResourceOwner::ActiveModule});
+    auto fallback = resources.detached({ResourceOwner::ActiveModule})->find(id);
     ASSERT_TRUE(fallback.has_value());
     EXPECT_EQ(std::string(fallback->data.begin(), fallback->data.end()), "base-bytes");
     EXPECT_EQ(fallback->source.owner, ResourceOwner::Global);
 
-    // If every non-excluded source file vanishes, lookup returns std::nullopt cleanly.
+    // A game source that cannot be read fails the lookup rather than letting a lower source win.
     fs::remove(baseDir / "shared.txt");
-    EXPECT_FALSE(resources.findExcludingOwners(id, {ResourceOwner::ActiveModule}).has_value());
+    EXPECT_THROW(resources.detached({ResourceOwner::ActiveModule})->find(id), ResourceReadException);
 }
 
 TEST(FolderContainer, LocateAndExplainPopulateEntryPathAcrossStackedFolders) {

@@ -44,6 +44,7 @@
 #include "reone/game/gui/sounds.h"
 #include "reone/game/location.h"
 #include "reone/game/object/areaofeffect.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/encounter.h"
 #include "reone/game/object/item.h"
@@ -222,14 +223,13 @@ static bool canUseSecurityOnPlaceable(const Placeable &placeable, const Creature
            actor.canUseSkill(SkillType::Security);
 }
 
-// Standing toward the placeable plays no part in whether it can be bashed.
+// A locked placeable can be bashed whether or not it holds an inventory.
+// Standing toward it plays no part.
 static bool canBashPlaceable(const Placeable &placeable) {
-    return placeable.hasInventory() &&
-           placeable.isLocked() &&
+    return placeable.isLocked() &&
            placeable.isSelectable() &&
            !placeable.isDead() &&
-           !placeable.plotFlag() &&
-           !placeable.isNotBlastable();
+           !placeable.plotFlag();
 }
 
 void Module::load(std::string name, const Gff &ifo, bool restoreSavedWorld) {
@@ -497,7 +497,7 @@ void Module::getEntryPoint(const std::string &waypoint, glm::vec3 &position, flo
             position = object->position();
             facing = object->getFacing();
         } else {
-            debug("Module entry '" + waypoint + "' not found; using default entry");
+            debug(LogChannel::Global, "Module entry '%s' not found; using default entry", waypoint);
         }
     }
 }
@@ -556,8 +556,17 @@ bool Module::handleGamepadButtonUp(const input::GamepadButtonEvent &event) {
     return false;
 }
 
+std::shared_ptr<Object> Module::pickedObject(glm::ivec2 point) const {
+    auto object = _area->getObjectAt(point.x, point.y);
+    if (!object || !object->get().isSelectable()) {
+        return nullptr;
+    }
+    return _game.getObjectById(object->get().id());
+}
+
+// Game::handleMouseMotion notes every move for the next hover
+// (notePointerMove).
 bool Module::handleMouseMotion(const input::MouseMotionEvent &event) {
-    _hoverPoint = glm::ivec2(event.x, event.y);
     return true;
 }
 
@@ -583,15 +592,20 @@ void Module::updateHover() {
     }
     CursorType cursor = CursorType::Default;
 
-    // While the mouse turns the camera, the pointer is on a HUD control or a
-    // conversation is under way, nothing in the world is under the pointer.
+    // While the mouse turns the camera, the pointer is on a HUD control or
+    // the target menu's columns, or a conversation is under way, nothing in
+    // the world is under the pointer. On the target menu's name or health bar
+    // the pointer is on the menu's target.
     const Camera *camera = _game.getActiveCamera();
+    const TargetMenuPart menuPart = _game.targetMenuPartAt(point.x, point.y);
     const bool worldHidden = (camera && camera->isMouseLookMode()) || _game.isPointerOnHUD(point.x, point.y) ||
-                             _game.isDialogUnderWay();
-    auto object = worldHidden ? std::nullopt : _area->getObjectAt(point.x, point.y);
-    if (object && object->get().isSelectable()) {
-        Object &picked = object->get();
-        auto objectPtr = _game.getObjectById(picked.id());
+                             menuPart == TargetMenuPart::Actions || _game.isDialogUnderWay();
+    std::shared_ptr<Object> objectPtr;
+    if (!worldHidden) {
+        objectPtr = menuPart == TargetMenuPart::Target ? _area->selectedObject() : pickedObject(point);
+    }
+    if (objectPtr) {
+        Object &picked = *objectPtr;
         _area->hilightObject(objectPtr);
 
         bool hostile = picked.type() == ObjectType::Creature && !picked.isDead()
@@ -611,11 +625,19 @@ bool Module::handleMouseButtonDown(const input::MouseButtonEvent &event) {
     if (event.button != input::MouseButton::Left || _game.isDialogUnderWay()) {
         return false;
     }
-    auto object = _area->getObjectAt(event.x, event.y);
-    if (!object || !object->get().isSelectable()) {
-        return false;
+    // A press on the target menu's columns gives no order in the world; one
+    // on its name or health bar is a press on its target.
+    std::shared_ptr<Object> objectPtr;
+    switch (_game.targetMenuPartAt(event.x, event.y)) {
+    case TargetMenuPart::Actions:
+        return true;
+    case TargetMenuPart::Target:
+        objectPtr = _area->selectedObject();
+        break;
+    default:
+        objectPtr = pickedObject({event.x, event.y});
+        break;
     }
-    auto objectPtr = _game.getObjectById(object->get().id());
     if (!objectPtr) {
         return false;
     }
@@ -673,7 +695,7 @@ bool Module::isHostileToPartyLeader(const Creature &creature) const {
 }
 
 void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound) {
-    debug(str(boost::format("Module: click: creature '%s', faction %d") % creature->tag() % static_cast<int>(creature->faction())));
+    debug(LogChannel::Global, "Module: click: creature '%s', faction %d", creature->tag(), static_cast<int>(creature->faction()));
 
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
 
@@ -743,10 +765,19 @@ void Module::onDoorClick(const std::shared_ptr<Door> &door) {
 // starts no conversation of its own; the placeable's used script may, and in
 // KotOR 129 of the 130 conversation placeables with an OnUsed script do,
 // many choosing between dialogs, as the Taris sewer force field's
-// k_ptar_startconv does between its computer and Mission's tar05_ff_dlg2.
+// k_ptar_startconv does between its computer and Mission's tar05_ff_dlg2. A
+// corpse made with nothing to hold offers no use and is bashed instead.
 void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     if (!partyLeader->isCommandable() || !_game.canClick()) {
+        return;
+    }
+    if (placeable->isCorpse() && !placeable->hasInventory()) {
+        // A plot or destroyed corpse, or one in a restricted area, takes no bash.
+        const bool restricted = _area && _area->playerRestrictMode();
+        if (!placeable->plotFlag() && !placeable->isDead() && !restricted && _game.prepareMenuBash(*partyLeader, placeable)) {
+            _game.sendAttack(*partyLeader, placeable);
+        }
         return;
     }
     partyLeader->clearOrdersUnlessBusy();
@@ -1643,7 +1674,7 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
 
 std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creature> &leader, const std::shared_ptr<Object> &object) const {
     std::vector<ContextAction> actions;
-    // A locked door or container offers no bash while the area restricts the
+    // A locked door or placeable offers no bash while the area restricts the
     // player.
     const bool playerRestricted = _area && _area->playerRestrictMode();
 
@@ -1718,7 +1749,8 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
                 addSecuritySpikeActions(actions, *leader);
             }
         }
-        if (door->isLocked()) {
+        // NotBlastable withholds the mine kits and nothing else.
+        if (door->isLocked() && !door->isNotBlastable()) {
             addMineKitActions(actions, _game, *_area, leader);
         }
         break;
@@ -1727,6 +1759,13 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
         auto placeable = cast<Placeable>(object);
         if (!playerRestricted && canBashPlaceable(*placeable)) {
             actions.push_back(ContextAction(ActionType::AttackObject));
+            // While the player character is down, a companion in control may
+            // not bash a container unless the container allows the party.
+            const auto player = _game.party().player();
+            if (placeable->hasInventory() && !placeable->isPartyInteract() && player && leader != player &&
+                player->isTemporarilyDead()) {
+                actions.back().availability.disallow(PowerUnavailableReason::PlayerCharacterDown);
+            }
         }
         if (canUseSecurityOnPlaceable(*placeable, *leader)) {
             // In TSL plot items used on a container take the place of
@@ -1744,7 +1783,8 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
         }
         // A hostile placeable without an inventory that regards the leader as
         // an enemy takes the hostile power menu and, in TSL, the hostile item
-        // list in place of its own mine kits (which only TSL has).
+        // list in place of its own mine kits (which only TSL has). Hostility
+        // never adds the attack.
         const bool hostileTarget = placeable->isHostileAppearance() && !placeable->hasInventory() &&
                                    isEnemyReputation(leader->getReputationFrom(placeable->faction()));
         if (hostileTarget) {
@@ -1757,7 +1797,8 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
                 }
             }
         }
-        if (placeable->isLocked() && !hostileTarget) {
+        // NotBlastable withholds the mine kits and nothing else.
+        if (placeable->isLocked() && !placeable->isNotBlastable() && !hostileTarget) {
             addMineKitActions(actions, _game, *_area, leader);
         }
         break;

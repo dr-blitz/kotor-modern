@@ -18,14 +18,13 @@
 #include "reone/resource/container/folder.h"
 
 #include <algorithm>
-#include <limits>
 #include <system_error>
 #include <vector>
 
 #include "reone/resource/modsettings.h"
 #include "reone/resource/typeutil.h"
 #include "reone/system/logutil.h"
-#include "reone/system/stream/fileinput.h"
+#include "reone/system/stream/filereader.h"
 
 namespace reone {
 
@@ -150,49 +149,23 @@ std::optional<std::filesystem::path> FolderResourceContainer::locatePath(const R
     return it->second.relPath;
 }
 
-std::optional<ByteBuffer> FolderResourceContainer::findResourceData(const ResourceId &id) {
+std::optional<ByteBuffer> FolderResourceContainer::findResourceData(const ResourceId &id) const {
     auto it = _idToResource.find(id);
     if (it == _idToResource.end()) {
         return std::nullopt;
     }
     const auto &resource = it->second;
 
-    std::error_code ec;
-    bool isFile = std::filesystem::is_regular_file(resource.path, ec);
-    if (ec || !isFile) {
-        warn("Resource file unavailable for " + id.string() + " at " + resource.path.string() +
-             (ec ? ": " + ec.message() : ""),
-             LogChannel::Resources);
-        return std::nullopt;
+    auto file = FileReader(resource.path);
+    if (file.size() == 0) {
+        return ByteBuffer();
     }
 
-    try {
-        auto stream = FileInputStream(resource.path);
-        auto len = stream.length();
-        if (len == static_cast<size_t>(-1) || len > static_cast<size_t>(std::numeric_limits<int>::max())) {
-            warn("Failed to open resource file for " + id.string() + " at " + resource.path.string(),
-                 LogChannel::Resources);
-            return std::nullopt;
-        }
-        if (len == 0) {
-            return ByteBuffer();
-        }
+    ByteBuffer buf;
+    buf.resize(file.size());
+    file.readAt(0, buf.data(), buf.size());
 
-        ByteBuffer buf;
-        buf.resize(len);
-        auto readBytes = stream.read(&buf[0], static_cast<int>(buf.size()));
-        if (readBytes < 0 || static_cast<size_t>(readBytes) != buf.size()) {
-            warn("Failed to read resource file for " + id.string() + " at " + resource.path.string(),
-                 LogChannel::Resources);
-            return std::nullopt;
-        }
-
-        return buf;
-    } catch (const std::exception &ex) {
-        warn("Error reading resource file for " + id.string() + " at " + resource.path.string() + ": " + ex.what(),
-             LogChannel::Resources);
-        return std::nullopt;
-    }
+    return buf;
 }
 
 } // namespace resource

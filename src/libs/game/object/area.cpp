@@ -309,6 +309,8 @@ void Area::activate() {
 
 void Area::loadARE(const resource::generated::ARE &are) {
     _localizedName = _services.resource.strings.getText(are.Name.first);
+    // Scripts compare the area's tag, as read by GetTag(GetArea(...)).
+    _tag = boost::to_lower_copy(are.Tag);
 
     loadCameraStyle(are);
     loadAmbientColor(are);
@@ -462,7 +464,7 @@ void Area::loadStealthXP(std::optional<uint32_t> max, std::optional<uint32_t> cu
 void Area::loadGrass(const resource::generated::ARE &are) {
     std::string texName(boost::to_lower_copy(are.Grass_TexName));
     if (!texName.empty()) {
-        _grass.texture = _services.resource.textures.get(texName, TextureUsage::MainTex);
+        _grass.texture = _services.resource.textures.get(texName, TextureUsage::Sprite);
     }
     _grass.density = are.Grass_Density;
     _grass.quadSize = are.Grass_QuadSize;
@@ -3728,10 +3730,10 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
             // creature placed inside one is not immediately warped out.
             return false;
         }
-        debug(str(boost::format("trigger: onenter tag=%s script=%s entering=%s") %
-                  trigger.tag() %
-                  (trigger.getOnEnter().empty() ? std::string("<none>") : trigger.getOnEnter()) %
-                  triggerrer->tag()));
+        debug(LogChannel::Global, "trigger: onenter tag=%s script=%s entering=%s",
+              trigger.tag(),
+              (trigger.getOnEnter().empty() ? std::string("<none>") : trigger.getOnEnter()),
+              triggerrer->tag());
         trigger.addTenant(triggerrer);
         trigger.markDebugEntered();
         if (transition) {
@@ -4501,8 +4503,7 @@ int Area::soundOcclusion(const Creature &listener, const Creature &source, const
 void Area::notifyPerception(const std::shared_ptr<Creature> &observer, const std::shared_ptr<Object> &target,
                             PerceptionEvent event) {
     static const char *const kNames[] = {"heard by", "inaudible to", "seen by", "vanished from"};
-    debug(str(boost::format("%s %s %s") % target->tag() % kNames[static_cast<int>(event)] % observer->tag()),
-          LogChannel::Perception);
+    debug(LogChannel::Perception, "%s %s %s", target->tag(), kNames[static_cast<int>(event)], observer->tag());
     _perceptionNotices.push_back({observer, target, event});
 }
 

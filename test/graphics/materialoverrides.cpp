@@ -37,9 +37,9 @@
 using namespace reone::graphics;
 using namespace reone::resource;
 
-static_assert(offsetof(LocalUniforms, materialOverride) == 352,
+static_assert(offsetof(LocalUniforms, materialOverride) == 368,
               "LocalUniforms::materialOverride must match std140 vec4 offset in u_locals.glsl");
-static_assert(sizeof(LocalUniforms) == 368,
+static_assert(sizeof(LocalUniforms) == 384,
               "LocalUniforms size must match std140 Locals UBO size");
 
 namespace {

@@ -710,7 +710,7 @@ bool Turret::loadPlayer() {
     for (const auto &model : spec.models) {
         auto node = loadModel(model.resRef);
         if (!node) {
-            debug("turret: player model '" + model.resRef + "' missing");
+            debug(LogChannel::Global, "turret: player model '%s' missing", model.resRef);
             continue;
         }
         if (model.rotating) {
@@ -794,7 +794,7 @@ void Turret::loadEnemies() {
         }
         // An enemy with no model or no track is not made.
         if (!root || !enemy->trackNode) {
-            debug("turret: enemy on track '" + spec.trackResRef + "' has no model or no track");
+            debug(LogChannel::Global, "turret: enemy on track '%s' has no model or no track", spec.trackResRef);
             if (enemy->trackNode) {
                 _services.scene.graphs.get(kSceneMain).removeRoot(*enemy->trackNode);
             }
@@ -1999,7 +1999,7 @@ void Turret::suppressCanopyGlass() {
             }
         }
         if (!found) {
-            debug(str(boost::format("turret: canopy glass node '%s' not present") % name));
+            debug(LogChannel::Global, "turret: canopy glass node '%s' not present", name);
         }
     }
 }
@@ -2080,15 +2080,21 @@ bool Turret::handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event)
     return false;
 }
 
+// The minigame reverse option swaps up and down for aiming, from the keys
+// and the mouse alike.
+int Turret::pitchSign() const {
+    return _game.options().game.gameplay.reverseMinigameYAxis ? -1 : 1;
+}
+
 bool Turret::handleKeyDown(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        _pitchRate.setDirection(1);
+        _pitchRate.setDirection(pitchSign());
         return true;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        _pitchRate.setDirection(-1);
+        _pitchRate.setDirection(-pitchSign());
         return true;
     case input::KeyCode::Left:
     case input::KeyCode::A:
@@ -2120,13 +2126,13 @@ bool Turret::handleKeyUp(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        if (_pitchRate.direction() == 1) {
+        if (_pitchRate.direction() == pitchSign()) {
             _pitchRate.setDirection(0);
         }
         return true;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        if (_pitchRate.direction() == -1) {
+        if (_pitchRate.direction() == -pitchSign()) {
             _pitchRate.setDirection(0);
         }
         return true;
@@ -2168,7 +2174,7 @@ bool Turret::handleMouseMotion(const input::MouseMotionEvent &event) {
     };
     const float degreesPerPixel = glm::degrees(kMouseAimRadiansPerPixel);
     bind(_spec.mouse.axisX, _spec.mouse.flipAxisX, -event.xrel * degreesPerPixel);
-    bind(_spec.mouse.axisY, _spec.mouse.flipAxisY, -event.yrel * degreesPerPixel);
+    bind(_spec.mouse.axisY, _spec.mouse.flipAxisY, -event.yrel * degreesPerPixel * pitchSign());
     _aim.turn(turn);
     return true;
 }

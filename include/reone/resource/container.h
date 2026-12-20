@@ -33,7 +33,8 @@ public:
     virtual ~IResourceContainer() {
     }
 
-    virtual std::optional<ByteBuffer> findResourceData(const ResourceId &id) = 0;
+    /** Safe to call from any number of threads at once. */
+    virtual std::optional<ByteBuffer> findResourceData(const ResourceId &id) const = 0;
 
     virtual std::optional<std::filesystem::path> locatePath(const ResourceId &id) const { return std::nullopt; }
 

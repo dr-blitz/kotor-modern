@@ -110,6 +110,13 @@ public:
 
     void drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) override;
 
+    /** Draws the quads together (graphics::drawImages). */
+    void drawImages(graphics::Texture *texture,
+                    const std::vector<graphics::ImageQuad> &quads,
+                    glm::vec4 color,
+                    ImageAlphaMode alphaMode,
+                    int frame) override;
+
 private:
     graphics::GraphicsOptions &_options;
     graphics::IContext &_context;
@@ -122,8 +129,6 @@ private:
     const graphics::MaterialOverrides *_materialOverrides {nullptr};
 
     void applyMaterialToLocals(const graphics::Material &material, graphics::LocalUniforms &locals);
-
-    int materialFeatureMask(const graphics::Material &material) const;
 
     void withMaterialAppliedToContext(const graphics::Material &material, std::function<void(graphics::ShaderProgram &)> block);
 };

@@ -39,7 +39,7 @@
 #include "reone/game/game.h"
 #include "reone/game/gui/actionbar.h"
 #include "reone/game/gui/areatransition.h"
-#include "reone/game/gui/chargen/iconselection.h"
+#include "reone/game/gui/chargen/panel.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/gui/hud.h"
@@ -225,10 +225,11 @@ namespace reone::game {
 
 class ActionBarTestAccess {
 public:
-    static void addAttackAction(ActionBar &bar, const std::shared_ptr<gui::Button> &button) {
+    static void addAttackAction(ActionBar &bar, const std::shared_ptr<gui::Button> &button, const std::shared_ptr<gui::Button> &icon) {
         ActionBar::Slot slot;
         slot.slot.actions.emplace_back(ActionType::AttackObject);
         slot.button = button;
+        slot.action = icon;
         bar._slots.push_back(std::move(slot));
     }
 };
@@ -784,7 +785,8 @@ std::shared_ptr<Door> makePlainDoor(
     TestEngine &engine,
     bool locked = false,
     std::string onOpen = "",
-    glm::vec3 position = glm::vec3(0.0f)) {
+    glm::vec3 position = glm::vec3(0.0f),
+    bool notBlastable = false) {
 
     testSceneGraph(engine);
     auto walkmesh = makeDoorWalkmesh();
@@ -809,6 +811,7 @@ std::shared_ptr<Door> makePlainDoor(
                    .field(Gff::Field::newFloat("X", position.x))
                    .field(Gff::Field::newFloat("Y", position.y))
                    .field(Gff::Field::newFloat("Z", position.z))
+                   .field(Gff::Field::newByte("NotBlastable", notBlastable ? 1 : 0))
                    .build();
     auto door = game.newDoor();
     door->deserialize(*gff, SerializedIdentityContext::templateResource());
@@ -829,8 +832,6 @@ std::shared_ptr<Creature> makeMovingCreature(
     EXPECT_CALL(engine.resourceModule().twoDas(), get("excitedduration"))
         .Times(AnyNumber());
     EXPECT_CALL(engine.resourceModule().models(), get(_))
-        .Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
         .Times(AnyNumber());
 
     auto gff = Gff::Builder()
@@ -1022,9 +1023,6 @@ TEST(Creature, restores_the_creation_script_flag_only_from_a_saved_record) {
         .Times(AnyNumber())
         .WillRepeatedly(Return(makeAppearanceTable()));
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits),
-                getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto record = [](std::optional<uint8_t> creationScriptFired) {
         Gff::Builder builder;
@@ -2237,6 +2235,59 @@ TEST(Object, should_convert_credits_to_gold_for_any_creature) {
     EXPECT_TRUE(footlocker->items().empty());
 }
 
+// A door record holding more current hit points than its maximum, as the
+// Peragus door templates do.
+static std::shared_ptr<Gff> makeOverfullDoorRecord() {
+    return Gff::Builder()
+        .field(Gff::Field::newByte("GenericType", 1))
+        .field(Gff::Field::newShort("HP", 15))
+        .field(Gff::Field::newShort("CurrentHP", 45))
+        .build();
+}
+
+static void expectDoorResources(TestEngine &engine) {
+    testSceneGraph(engine);
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("genericdoors"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeGenericDoorsTable()));
+    EXPECT_CALL(engine.resourceModule().models(), get(_))
+        .Times(AnyNumber());
+    EXPECT_CALL(engine.resourceModule().walkmeshes(), get(_, ResType::Dwk))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeDoorWalkmesh()));
+}
+
+TEST(DoorHitPoints, should_cap_current_hit_points_at_the_maximum_for_a_door_made_from_its_template) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::TSL, "", engine.options(), engine.services(), console);
+    expectDoorResources(engine);
+    EXPECT_CALL(engine.resourceModule().gffs(), get("overfull", ResType::Utd))
+        .WillRepeatedly(Return(makeOverfullDoorRecord()));
+    auto entry = Gff::Builder()
+                     .field(Gff::Field::newResRef("TemplateResRef", "overfull"))
+                     .build();
+
+    auto door = game.newDoor();
+    door->deserialize(*entry, SerializedIdentityContext::templateResource());
+
+    EXPECT_EQ(door->hitPoints(), 15);
+    EXPECT_EQ(door->currentHitPoints(), 15);
+}
+
+TEST(DoorHitPoints, should_keep_the_current_hit_points_a_saved_door_records) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::TSL, "", engine.options(), engine.services(), console);
+    expectDoorResources(engine);
+
+    auto door = game.newDoor();
+    door->deserialize(*makeOverfullDoorRecord(), SerializedIdentityContext::moduleGraph("save"));
+
+    EXPECT_EQ(door->hitPoints(), 15);
+    EXPECT_EQ(door->currentHitPoints(), 45);
+}
+
 TEST(UnlockObjectAction, should_unlock_and_open_plot_nonlockable_door_unlocking_itself) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -2600,7 +2651,7 @@ TEST(CharGenDescriptionLayout, should_preserve_k1_authored_description_width) {
     remaining.setExtent({20, 20, 200, 40});
     description.setExtent({300, 80, 260, 300});
 
-    styleChargenTitles(game, remaining, description);
+    setUpChargenDescription(game, remaining, description);
 
     EXPECT_EQ(description.extent().left, 300);
     EXPECT_EQ(description.extent().width, 260);
@@ -2616,7 +2667,7 @@ TEST(CharGenDescriptionLayout, should_align_tsl_description_with_remaining_panel
     remaining.setExtent({300, 20, 320, 40});
     description.setExtent({340, 80, 240, 300});
 
-    styleChargenTitles(game, remaining, description);
+    setUpChargenDescription(game, remaining, description);
 
     EXPECT_EQ(description.extent().left, 340);
     EXPECT_EQ(description.extent().width, 280);
@@ -2677,17 +2728,21 @@ TEST(GUIListScale, should_change_row_density_without_changing_the_list_viewport)
 
     EXPECT_EQ(listBox.extent().width, 200);
     EXPECT_EQ(listBox.extent().height, 240);
-    EXPECT_EQ(listBox.protoItem().extent().width, 160);
+    // The rows are laid out inside the list, the padding in from its left
+    // and top, whatever place the prototype is authored at.
+    EXPECT_EQ(listBox.protoItem().extent().left, 44);
+    EXPECT_EQ(listBox.protoItem().extent().top, 64);
+    EXPECT_EQ(listBox.protoItem().extent().width, 192);
     EXPECT_EQ(listBox.protoItem().extent().height, 20);
     // The 50% row density changes row art and pitch, but text follows the
     // regular GUI layout scale and its own text setting.
     EXPECT_FLOAT_EQ(listBox.protoItem().scale(), 1.5f);
     EXPECT_EQ(listBox.protoItem().border().dimension, 2);
-    listBox.handleMouseMotion(listBox.protoItem().extent().left, 110);
+    listBox.handleMouseMotion(listBox.protoItem().extent().left, 170);
     EXPECT_EQ(listBox.selectedItemIndex(), 4);
 }
 
-TEST(GUIExternalRendererGeometry, should_scale_action_icons_to_their_button_rect) {
+TEST(GUIExternalRendererGeometry, should_fit_action_icons_to_their_icon_control) {
     // The throwing uniform callback captures this test's stack. Do not leave it
     // on the shared engine for later loading/fade presentation to invoke.
     TestEngine engine;
@@ -2700,9 +2755,15 @@ TEST(GUIExternalRendererGeometry, should_scale_action_icons_to_their_button_rect
         engine.services().scene.graphs,
         engine.services().graphics,
         engine.services().resource);
-    button->setExtent({900, 360, 72, 72});
+    button->setExtent({900, 360, 72, 120});
+    auto iconControl = std::make_shared<gui::Button>(
+        *gui,
+        engine.services().scene.graphs,
+        engine.services().graphics,
+        engine.services().resource);
+    iconControl->setExtent({906, 390, 60, 60});
     ActionBar actionBar(game, engine.services());
-    ActionBarTestAccess::addAttackAction(actionBar, button);
+    ActionBarTestAccess::addAttackAction(actionBar, button, iconControl);
     auto icon = std::make_shared<graphics::Texture>("action", graphics::TextureType::TwoDim, graphics::Texture::Properties {});
     ON_CALL(engine.resourceModule().textures(), get(_, _)).WillByDefault(Return(icon));
 
@@ -2715,11 +2776,11 @@ TEST(GUIExternalRendererGeometry, should_scale_action_icons_to_their_button_rect
             throw std::runtime_error("captured action icon geometry");
         }));
 
-    EXPECT_THROW(actionBar.render(1.8f), std::runtime_error);
-    EXPECT_FLOAT_EQ(model[0][0], 46.8f);
-    EXPECT_FLOAT_EQ(model[1][1], 46.8f);
-    EXPECT_FLOAT_EQ(model[3][0], 912.6f);
-    EXPECT_FLOAT_EQ(model[3][1], 372.6f);
+    EXPECT_THROW(actionBar.render(), std::runtime_error);
+    EXPECT_FLOAT_EQ(model[0][0], 60.0f);
+    EXPECT_FLOAT_EQ(model[1][1], 60.0f);
+    EXPECT_FLOAT_EQ(model[3][0], 906.0f);
+    EXPECT_FLOAT_EQ(model[3][1], 390.0f);
 }
 
 TEST(CameraProjection, should_follow_a_resolution_change_after_all_camera_types_load) {
@@ -4369,8 +4430,6 @@ TEST(Object, should_restore_saved_appearance_after_unequipping_loaded_disguise) 
         .Times(AnyNumber());
     EXPECT_CALL(engine.resourceModule().models(), get(_))
         .Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto creatureGff = Gff::Builder()
                            .field(Gff::Field::newWord("Appearance_Type", 2))
@@ -5015,6 +5074,106 @@ TEST(CreatureNavigationFailure, a_move_to_an_object_in_another_room_no_path_reac
     EXPECT_TRUE(action->isCompleted());
 }
 
+namespace {
+
+// A door whose two action points stand a metre either side of it, south
+// (first) and north (second), at position.
+std::shared_ptr<Door> makeUsePointDoor(Game &game, TestEngine &engine, const glm::vec3 &position) {
+    testSceneGraph(engine);
+    auto walkmesh = makeDoorWalkmesh();
+    walkmesh->relativeUsePositions = {glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f)};
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("genericdoors"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeGenericDoorsTable()));
+    EXPECT_CALL(engine.resourceModule().models(), get("testdoor"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeDoorModel(DoorAnimations())));
+    // The newest expectation is matched first: the closed walkmesh last.
+    EXPECT_CALL(engine.resourceModule().walkmeshes(), get(_, ResType::Dwk))
+        .Times(AnyNumber());
+    EXPECT_CALL(engine.resourceModule().walkmeshes(), get("testdoor0", ResType::Dwk))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(walkmesh));
+    auto gff = Gff::Builder()
+                   .field(Gff::Field::newByte("GenericType", 1))
+                   .field(Gff::Field::newByte("Static", 0))
+                   .field(Gff::Field::newFloat("X", position.x))
+                   .field(Gff::Field::newFloat("Y", position.y))
+                   .field(Gff::Field::newFloat("Z", position.z))
+                   .build();
+    auto door = game.newDoor();
+    door->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return door;
+}
+
+// While this lives, the ground north of y = 0 is not walkable (material 1);
+// the shared test scene graph gets its walkable ground back after.
+class ScopedUnwalkableNorth {
+public:
+    explicit ScopedUnwalkableNorth(TestEngine &engine) :
+        _graph(testSceneGraph(engine)) {
+        ON_CALL(_graph, findRoomFace(_, _, _))
+            .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+                return std::optional<scene::RoomFace>(
+                    scene::RoomFace {position.y > 0.0f ? 1u : 0u, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)});
+            }));
+    }
+
+    ~ScopedUnwalkableNorth() {
+        ON_CALL(_graph, findRoomFace(_, _, _))
+            .WillByDefault(Return(std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)})));
+    }
+
+private:
+    scene::MockSceneGraph &_graph;
+};
+
+} // namespace
+
+// A creature nearer a door's second action point, which is off the
+// walkmesh, uses the door from its first point. The other point was tried
+// only when the first was the nearer, so the use point was the world origin
+// (Kashyyyk's Holder of the Laws door, kas_m23aa, clicked from the walkway).
+TEST(DoorUsePoint, the_farther_point_stands_in_for_a_nearer_one_off_the_walkmesh_either_way) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makeUsePointDoor(fixture.game, fixture.engine, glm::vec3(20.0f, 0.0f, 0.0f));
+    fixture.area->add(door);
+    ScopedUnwalkableNorth north(fixture.engine);
+
+    // From the north the second point (y = 1) is nearer, off the walkmesh.
+    const glm::vec3 fromNorth = door->nearestActionPoint(glm::vec3(20.0f, 3.0f, 0.0f), false);
+    EXPECT_NEAR(20.0f, fromNorth.x, 1e-4f);
+    EXPECT_NEAR(-1.0f, fromNorth.y, 1e-4f);
+    // From the south the first point is nearer and walkable, as before.
+    const glm::vec3 fromSouth = door->nearestActionPoint(glm::vec3(20.0f, -3.0f, 0.0f), false);
+    EXPECT_NEAR(20.0f, fromSouth.x, 1e-4f);
+    EXPECT_NEAR(-1.0f, fromSouth.y, 1e-4f);
+}
+
+// The open walks to that point instead of giving up at once: no path reached
+// the world origin, in another room.
+TEST(DoorUsePoint, an_open_door_order_from_the_side_off_the_walkmesh_walks_to_the_other_point) {
+    BlockedDoorFixture fixture;
+    loadTwoRoomWalkmesh(*fixture.area);
+    auto door = makeUsePointDoor(fixture.game, fixture.engine, glm::vec3(20.0f, 0.0f, 0.0f));
+    fixture.area->add(door);
+    ScopedUnwalkableNorth north(fixture.engine);
+    auto npc = fixture.addCreature("k_def_blocked01");
+    npc->setPosition(glm::vec3(23.0f, 3.0f, 0.0f));
+
+    const glm::vec3 use = npc->useRange(*door).point;
+    EXPECT_NEAR(20.0f, use.x, 1e-4f);
+    EXPECT_NEAR(-1.0f, use.y, 1e-4f);
+
+    auto action = fixture.game.newAction<OpenDoorAction>(door);
+    npc->addAction(action);
+    action->execute(action, *npc, 0.1f);
+
+    EXPECT_FALSE(npc->navigationFailed());
+    EXPECT_FALSE(action->isCompleted());
+    EXPECT_TRUE(TestGameModule::hasAreaRuntimePath(*npc));
+}
+
 // Give the area a walkmesh of two rooms that a ramp joins: an upper floor at
 // height 0 from x = -12 to 2, and a lower one at height -1 from x = 4 to 12.
 void loadTwoLevelWalkmesh(Area &area) {
@@ -5489,6 +5648,19 @@ TEST(BlockingDoorRoutines, bash_follows_shared_eligibility_and_keeps_the_blocked
     EXPECT_EQ(ActionType::CombatDispatch, npc->actions().back()->type());
 }
 
+// A NotBlastable door can still be bashed and still takes damage.
+TEST(DoorNotBlastable, a_not_blastable_door_is_bashed_and_damaged) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makePlainDoor(fixture.game, fixture.engine, /*locked=*/true, "", glm::vec3(0.0f), /*notBlastable=*/true);
+    fixture.area->add(door);
+    door->setCurrentHitPoints(20);
+    ASSERT_TRUE(door->isNotBlastable());
+
+    EXPECT_TRUE(canBashDoor(*door));
+    door->damage(3, nullptr);
+    EXPECT_EQ(17, door->currentHitPoints());
+}
+
 TEST(BlockingDoorRoutines, door_actions_without_their_requirements_report_impossible) {
     BlockedDoorFixture fixture(true);
     auto npc = fixture.addCreature("k_def_blocked01");
@@ -5620,8 +5792,6 @@ void makeHumanoid(TestCreature &creature, TestEngine &engine) {
         .Times(AnyNumber())
         .WillRepeatedly(Return(makeAppearanceTable()));
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto gff = Gff::Builder()
                    .field(Gff::Field::newDword("Appearance_Type", 3))
@@ -6204,10 +6374,6 @@ TEST(CreatureVitality, restores_full_health_from_base_axis_with_permanent_bonuse
                 .build())));
     engine.initCombatTables();
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(
-        static_cast<MockPortraits &>(engine.services().game.portraits),
-        getTextureByAppearance(_))
-        .Times(AnyNumber());
     // Creature loading keeps only feats defined in the feat table.
     ON_CALL(static_cast<MockFeats &>(engine.services().game.feats), get(FeatType::Toughness))
         .WillByDefault(Return(std::make_shared<Feat>()));
@@ -6250,10 +6416,6 @@ TEST(CreatureVitality, restores_and_serializes_genuine_damage_on_base_axis) {
                 .build())));
     engine.initCombatTables();
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(
-        static_cast<MockPortraits &>(engine.services().game.portraits),
-        getTextureByAppearance(_))
-        .Times(AnyNumber());
     // Creature loading keeps only feats defined in the feat table.
     ON_CALL(static_cast<MockFeats &>(engine.services().game.feats), get(FeatType::Toughness))
         .WillByDefault(Return(std::make_shared<Feat>()));
@@ -6295,10 +6457,6 @@ TEST(CreatureVitality, restores_k1_and_k2_companion_witnesses_at_full_health) {
                 .build())));
     engine.initCombatTables();
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(
-        static_cast<MockPortraits &>(engine.services().game.portraits),
-        getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto carth = k1.newCreature(
         *vitalityCreatureRecord(40, 40, 44, 12, 4),
@@ -6346,10 +6504,6 @@ TEST(CreatureVitality, temporary_combat_stats_do_not_change_permanent_vitality) 
                 .build())));
     engine.initCombatTables();
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(
-        static_cast<MockPortraits &>(engine.services().game.portraits),
-        getTextureByAppearance(_))
-        .Times(AnyNumber());
     // Creature loading keeps only feats defined in the feat table.
     ON_CALL(static_cast<MockFeats &>(engine.services().game.feats), get(FeatType::Toughness))
         .WillByDefault(Return(std::make_shared<Feat>()));
@@ -6426,10 +6580,6 @@ TEST(CreatureVitality, permanent_bonus_changes_preserve_damage) {
                 .build())));
     engine.initCombatTables();
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(
-        static_cast<MockPortraits &>(engine.services().game.portraits),
-        getTextureByAppearance(_))
-        .Times(AnyNumber());
     // Creature loading keeps only feats defined in the feat table.
     ON_CALL(static_cast<MockFeats &>(engine.services().game.feats), get(FeatType::Toughness))
         .WillByDefault(Return(std::make_shared<Feat>()));
@@ -6513,10 +6663,6 @@ TEST(CreatureVitality, creature_saved_at_zero_hit_points_loads_alive_with_the_re
                 .build())));
     engine.initCombatTables();
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(
-        static_cast<MockPortraits &>(engine.services().game.portraits),
-        getTextureByAppearance(_))
-        .Times(AnyNumber());
     // Creature loading keeps only feats defined in the feat table.
     ON_CALL(static_cast<MockFeats &>(engine.services().game.feats), get(FeatType::Toughness))
         .WillByDefault(Return(std::make_shared<Feat>()));
@@ -6539,8 +6685,6 @@ TEST(SavedRuntimeState, restores_saved_creature_death_from_current_hit_points) {
     EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
         .WillRepeatedly(Return(makeAppearanceTable()));
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto saved = Gff::Builder()
                      .field(Gff::Field::newDword("ObjectId", 82))
@@ -6565,8 +6709,6 @@ TEST(SavedRuntimeState, restores_retail_player_death_threshold_without_clamping_
     EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
         .WillRepeatedly(Return(makeAppearanceTable()));
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto makeSavedPlayer = [](int16_t hitPoints, uint32_t objectId) {
         return Gff::Builder()
@@ -6601,8 +6743,6 @@ TEST(SavedRuntimeState, k1_zero_hp_pc_remains_dead_during_primary_player_publica
     EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
         .WillRepeatedly(Return(makeAppearanceTable()));
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto saved = Gff::Builder()
                      .field(Gff::Field::newDword("ObjectId", 0x7ffffffe))
@@ -6629,8 +6769,6 @@ TEST(SavedRuntimeState, keeps_min_one_hp_creature_alive_when_saved_at_zero) {
     EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
         .WillRepeatedly(Return(makeAppearanceTable()));
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto saved = Gff::Builder()
                      .field(Gff::Field::newDword("ObjectId", 83))
@@ -6658,8 +6796,6 @@ TEST(SavedRuntimeState, detached_creatures_keep_nested_item_ids_owner_scoped) {
         .WillRepeatedly(Return(makeBaseItemsTable()));
     EXPECT_CALL(engine.resourceModule().textures(), get(_, _)).Times(AnyNumber());
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto savedItem = Gff::Builder()
                          .type(1u << InventorySlots::body)
@@ -6699,8 +6835,6 @@ TEST(SavedRuntimeState, primary_health_publication_does_not_recover_unrelated_pc
     EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
         .WillRepeatedly(Return(makeAppearanceTable()));
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto makePlayer = [](uint32_t id, int16_t maxHitPoints, bool primary) {
         return Gff::Builder()
@@ -6772,10 +6906,6 @@ TEST(CreatureVitality, primary_player_publication_preserves_saved_damage) {
                 .build())));
     engine.initCombatTables();
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(
-        static_cast<MockPortraits &>(engine.services().game.portraits),
-        getTextureByAppearance(_))
-        .Times(AnyNumber());
     // Creature loading keeps only feats defined in the feat table.
     ON_CALL(static_cast<MockFeats &>(engine.services().game.feats), get(FeatType::Toughness))
         .WillByDefault(Return(std::make_shared<Feat>()));
@@ -6808,8 +6938,6 @@ TEST(SavedRuntimeState, keeps_module_owned_items_authoritative_and_detached_inve
         .WillRepeatedly(Return(makeBaseItemsTable()));
     EXPECT_CALL(engine.resourceModule().textures(), get(_, _)).Times(AnyNumber());
     EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
-    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
-        .Times(AnyNumber());
 
     auto savedLongsword = Gff::Builder()
                               .type(1u << InventorySlots::body)
@@ -7088,6 +7216,35 @@ TEST(RemoveHeartbeat, is_not_registered_for_kotor_one) {
     Routines k2(GameID::TSL, &game, &engine.services());
     k2.init();
     EXPECT_EQ("RemoveHeartbeat", k2.get(kRemoveHeartbeatRoutine).name());
+}
+
+// A placeable keeps its last user, and GetLastUsedBy reports it in a script
+// the placeable runs after its OnUsed. A conversation the use starts tests the
+// user in its conditions: K1's Kashyyyk swoop (k_pkas_check2,
+// GetItemPossessedBy(GetLastUsedBy(), "kas25_datapad")).
+TEST(PlaceableLastUsedBy, get_last_used_by_reports_the_last_user_after_the_use_script) {
+    HeartbeatFixture fixture;
+    serveScript(fixture.engine, "k_plc_used", makeInertScript("k_plc_used"));
+    auto swoop = fixture.addPlaceable("swoop", "", "k_plc_used");
+    auto user = fixture.game.newCreature();
+    fixture.area->add(user);
+    Routines routines(GameID::TSL, &fixture.game, &fixture.engine.services());
+    routines.init();
+    script::Routine &routine = routines.get(routines.getIndexByName("GetLastUsedBy"));
+    auto lastUsedBy = [&]() {
+        script::ExecutionContext ctx;
+        ctx.routines = &routines;
+        ctx.args.emplace_back(script::ArgKind::Caller, script::Variable::ofObject(swoop->id()));
+        return routine.invoke({}, ctx).objectId;
+    };
+    EXPECT_EQ(script::kObjectInvalid, swoop->lastUsedBy());
+    EXPECT_EQ(script::kObjectInvalid, lastUsedBy());
+
+    swoop->runOnUsed(user);
+
+    EXPECT_EQ(1, dispatchesOf("k_plc_used"));
+    EXPECT_EQ(user->id(), swoop->lastUsedBy());
+    EXPECT_EQ(user->id(), lastUsedBy());
 }
 
 

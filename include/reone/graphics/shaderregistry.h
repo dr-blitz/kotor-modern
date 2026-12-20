@@ -66,6 +66,7 @@ struct ShaderProgramId {
     static constexpr char postBloomExtract[] = "post_bloom_extract";
     static constexpr char postBloomCombine[] = "post_bloom_combine";
     static constexpr char postSharpenAdaptive[] = "post_sharpen_adaptive";
+    static constexpr char postGamma[] = "post_gamma";
     static constexpr char postGaussianBlur13[] = "post_gaussian_blur13";
     static constexpr char postGaussianBlur9[] = "post_gaussian_blur9";
     static constexpr char postMedianFilter3[] = "post_median_filter3";

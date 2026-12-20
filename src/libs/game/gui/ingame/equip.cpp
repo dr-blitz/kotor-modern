@@ -123,10 +123,14 @@ void Equipment::onGUILoaded() {
     if (!isTSL()) {
         // KotOR's arrows step through the party: left to the member before
         // the shown character, the last portrait, and right to the next.
-        findControl<Button>("BTN_CHARLEFT")->setOnClick([this]() {
-            changeCharacter(_view.subject.portraits[2].empty() ? 1 : 2);
-        });
-        findControl<Button>("BTN_CHARRIGHT")->setOnClick([this]() { changeCharacter(1); });
+        if (auto left = findControl<Button>("BTN_CHARLEFT")) {
+            left->setOnClick([this]() {
+                changeCharacter(_view.subject.portraits[2].empty() ? 1 : 2);
+            });
+        }
+        if (auto right = findControl<Button>("BTN_CHARRIGHT")) {
+            right->setOnClick([this]() { changeCharacter(1); });
+        }
     }
     if (isTSL()) {
         useK2ShellTitle(_controls.LBL_TITLE);
@@ -225,8 +229,6 @@ void Equipment::configureItemsListBox() {
     auto &protoItem = _controls.LB_ITEMS->protoItem();
 
     if (isTSL()) {
-        protoItem.setBorderFill("uibit_fill_2wt");
-        protoItem.setHilightFill("uibit_fill_2wt");
         tintK2PanelFill(_controls.LB_ITEMS, _baseColor);
         tintK2PanelFill(_controls.LB_DESC, _baseColor);
     }

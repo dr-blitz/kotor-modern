@@ -20,21 +20,16 @@
 #include "reone/audio/options.h"
 #include "reone/game/options.h"
 #include "reone/graphics/options.h"
-#include "reone/system/types.h"
+#include "reone/system/logspec.h"
 
 namespace reone {
 
 struct Options {
-    struct Logging {
-        LogSeverity severity {LogSeverity::Info};
-        std::set<LogChannel> channels {LogChannel::Global};
-    };
-
     game::GameOptions game;
     graphics::GraphicsOptions graphics;
     audio::AudioOptions audio;
 
-    Logging logging;
+    ParsedLogSpec logging;
 
     /**
      * Execute console commands from a file at startup.

@@ -17,8 +17,6 @@
 
 #pragma once
 
-#include <array>
-
 #include "reone/gui/control/label.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/node/model.h"
@@ -26,12 +24,15 @@
 #include "../character.h"
 #include "../gui.h"
 
+#include "idlecycle.h"
+
 #include "chargen/abilities.h"
 #include "chargen/classselect.h"
 #include "chargen/custom.h"
 #include "chargen/feats.h"
 #include "chargen/levelup.h"
 #include "chargen/nameentry.h"
+#include "chargen/panel.h"
 #include "chargen/portraitselect.h"
 #include "chargen/powers.h"
 #include "chargen/quick.h"
@@ -48,6 +49,7 @@ class Label;
 
 namespace game {
 
+class CreatureClass;
 class IFeats;
 
 enum class CharGenScreen {
@@ -64,10 +66,19 @@ enum class CharGenScreen {
     LevelUp
 };
 
+/**
+ * Character creation and level-up: the screens a character is made or
+ * levelled up through, and the stats panel they share.
+ */
 class CharacterGeneration : public GameGUI {
 public:
     /** The name entry takes typing. */
     bool wantsTextInput() const override { return _screen == CharGenScreen::Name; }
+
+    /** The lowest ability score a new character can have, and every score's start. */
+    static constexpr int kMinAbilityScore = 8;
+    /** The title the ability, skill and feat screens show during a level-up. */
+    static constexpr int kLevelUpTitleStrRef = 1071;
 
     enum class Type {
         Quick,
@@ -80,6 +91,8 @@ public:
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
+    /** The panel and the screen in front hover what is under the pointer. */
+    void hoverOnOpening(glm::ivec2 pointer) override;
 
     /**
      * Starts creating a new character: the panel returns to its creation
@@ -89,17 +102,36 @@ public:
     void startCreation();
     void startQuick();
     void startCustom();
-    /** Starts the controlled creature's level-up; a forced one cannot be cancelled. */
+    /**
+     * Takes back every choice made for the new character, as abandoning its
+     * quick or custom creation, or going back to its abilities step, does:
+     * every ability score returns to 8, no skill has ranks or points left,
+     * it knows no powers, and its feats are those its class grants at its
+     * first level. The panel shows it so, its statistics hidden until its
+     * abilities are chosen again.
+     */
+    void clearPackage();
+    /**
+     * Takes every feat away from the new character, granting none back, as
+     * going back to TSL's skills step does. The feats screen grants its
+     * class's feats again when it opens. The panel shows it so.
+     */
+    void clearFeats();
+    /**
+     * Start levelling up the controlled creature. Only a TSL level-up that was
+     * not forced can be cancelled; a forced one returns to play when finished.
+     */
     void startLevelUp(bool forced = false);
+    /**
+     * Takes back the choices made in a level-up step, as entering it does.
+     * The attributes panel keeps what it shows.
+     */
+    void clearLevelUpStep(LevelUpStep step);
 
     void finish();
     void cancel();
-    /**
-     * Leaves the quick or custom panel for the quick or custom choice: at
-     * once from its first step, otherwise once the player confirms.
-     * \p restart puts the panel back on its first step.
-     */
-    void cancelSteps(int step, std::function<void()> restart);
+    /** Ask whether to cancel the character being made; onConfirm runs on Yes. */
+    void confirmCancel(std::function<void()> onConfirm);
 
     void openClassSelection();
     void openNameEntry();
@@ -117,46 +149,58 @@ public:
     /** Opens the feats screen for the choice of the level's bonus feats. */
     void openBonusFeats();
     void openPowers();
+    /**
+     * Opens the portrait list anew: it lists the portraits of the character's
+     * gender and starts at the character's portrait, or at the first one when
+     * the character's is not listed.
+     */
     void openPortraitSelection();
-    void openQuick();
     void openQuickOrCustom();
     void openCustom();
     void openSteps();
+    /** Shows the level-up panel, entering its current step again. */
     void openLevelUp();
 
-    void goToNextStep();
-
     /**
-     * Returns the new character's feats to those its class grants at its
-     * first level, as abandoning its quick or custom creation does.
+     * The open screen was accepted: the custom or quick panel moves to the
+     * step after that screen's, or a level-up to its next step, and the panel
+     * is shown again, entering that step.
      */
-    void resetCreationFeats();
-
-    /**
-     * Returns the level-up character's feats to those it held before the
-     * level-up, taking back the level's granted and chosen feats, as entering
-     * its feats step does.
-     */
-    void resetLevelFeats();
-
-    /**
-     * Records that the abilities screen was accepted: from then on, a
-     * level-up's attributes panel counts the character's chosen scores rather
-     * than its effective ones.
-     */
-    void acceptAbilities();
+    void acceptScreen();
 
     const Character &character() const { return _character; }
+    /**
+     * The name of the character's portrait: the new character's
+     * portraits.2da row's, none past the table, or the levelled creature's
+     * own portrait's.
+     *
+     * @param goodEvilVariant whether a levelled creature shows the variant of
+     *        its good/evil band rather than its base portrait
+     */
+    std::string characterPortrait(bool goodEvilVariant) const;
 
     /** @return whether the character is levelling up rather than being created */
     bool isLevelUp() const { return _type == Type::LevelUp; }
 
     /** The level-up character's attributes with its coming level. */
     CreatureAttributes levelledAttributes() const;
+    /**
+     * The class the level-up character gains its coming level in, its
+     * newest, and its level in that class with the coming level.
+     */
+    std::pair<CreatureClass *, int> levelledClass() const;
+    /** The level-up character's total level with its coming level. */
+    int levelledTotalLevel() const;
 
-    void setCharacter(Character character);
+    /**
+     * Makes \p character the one being made or levelled. Its view and
+     * portrait are built again when its appearance or portrait changes, or
+     * when \p reloadView is set.
+     */
+    void setCharacter(Character character, bool reloadView = false);
     void setCharacterName(std::string name);
 
+    /** The menu music character generation plays: KotOR's own; none in TSL, where the class selection's loading music plays on. */
     const std::string &musicResRef() const {
         return _musicResRef;
     }
@@ -215,43 +259,17 @@ private:
         std::shared_ptr<gui::Label> WIS_LBL;
     };
 
-    /**
-     * The level-up character before its coming level, as the attributes panel
-     * counts it.
-     */
-    struct LevelUpBase {
-        int maxHitPoints {0};
-        int vitalityConstitutionModifier {0};
-        int defense {0};
-        /** The effective Dexterity modifier, which the defense changes from. */
-        int dexterityModifier {0};
-        /**
-         * What worn body armour takes off the Dexterity modifier; the Reflex
-         * save counts it. Nothing while the character is debilitated.
-         */
-        int reflexDexterityLimit {0};
-        /** Each ability's effective score, with its effects. */
-        std::array<int, 6> effectiveScores {};
-        /** The character's race, whose adjustments the chosen scores take. */
-        RacialType race {RacialType::Unknown};
-        /** Whether the abilities screen has been accepted. */
-        bool abilitiesAccepted {false};
-    };
-
     Controls _controls;
 
     std::string _musicResRef;
 
     CharGenScreen _screen {CharGenScreen::ClassSelection};
-
-    /** Gives the party leader the level-up's character. */
-    void applyLevelUpToLeader();
-
     Type _type {Type::Quick};
-    /** Whether the level-up under way was forced by a script, and cannot be cancelled. */
-    bool _levelUpForced {false};
     Character _character;
-    LevelUpBase _levelUpBase;
+    /** How the new character the panel shows idles. */
+    IdleCycle _characterIdle {newCharacterIdle()};
+    /** Whether the level-up was forced, which returns to play when finished. */
+    bool _levelUpForced {false};
     /** The panel's title as the layout gives it, which creation shows. */
     std::string _creationTitle;
 
@@ -328,13 +346,8 @@ private:
 
     void reloadCharacterModel();
     void updateAttributes();
-    /**
-     * The modifier of \p ability as the attributes panel counts it: on a
-     * level-up, from the effective score until the abilities screen is
-     * accepted, and otherwise from the score with its race's adjustment, held
-     * in a byte. A new character is human.
-     */
-    int panelAbilityModifier(Ability ability) const;
+    /** Whether the level-up character's coming level gains no normal feats, only bonus feats if any. */
+    bool levelGainsNoNormalFeats() const;
     /**
      * Takes back the new character's feats and gives it those its class
      * grants at its first level; \p newCharacter adds the player-character
@@ -357,6 +370,10 @@ private:
     /** Gives the level-up character the powers its coming level grants. */
     void addLevelPowers();
     void changeScreen(CharGenScreen screen);
+    /** Shows the quick panel, entering its current step again. */
+    void openQuick();
+    /** Makes the step after the accepted screen's the panel's current one (acceptScreen). */
+    void goToNextStep();
     /**
      * Opens the feats screen. The choice of normal feats first grants the
      * level's feats; with nothing to choose, the screen accepts at once.
@@ -364,7 +381,8 @@ private:
     void openFeatsScreen(bool bonus);
 
     GameGUI *getSubGUI() const;
-    std::shared_ptr<scene::ModelSceneNode> getCharacterModel(scene::ISceneGraph &sceneGraph);
+    /** Whether the main panel is shown behind the panel in front: it is not during the class selection. */
+    bool mainPanelShown() const;
 
     void setAttributesVisible(bool visible);
 
@@ -384,6 +402,15 @@ private:
 
     // END Loading
 };
+
+/**
+ * A new character a character generation view shows on \p sceneGraph: the
+ * appearance in the default clothing, facing the camera. On TSL a character
+ * of \p clazz wears it in its class's texture: the first for a Jedi
+ * Guardian, the second for a Jedi Sentinel, the third for a Jedi Consular.
+ */
+std::shared_ptr<Creature> newPreviewCreature(Game &game, scene::ISceneGraph &sceneGraph, int appearance,
+                                             ClassType clazz);
 
 /** The race of every new character. */
 constexpr RacialType kNewCharacterRace = RacialType::Human;

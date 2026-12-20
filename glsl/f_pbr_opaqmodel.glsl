@@ -150,17 +150,23 @@ void main() {
     if (isFeatureEnabled(FEATURE_WATER)) {
         diffuseColor *= uWaterAlpha;
     }
+    // An object's illumination colour moves the lighting; at full light that
+    // is the surface colour scaled by twice the illumination.
+    if (uIllumination.a > 0.0) {
+        diffuseColor.rgb *= 2.0 * uIllumination.rgb;
+    }
 
     float features = packGeometryFeatures(isFeatureEnabled(FEATURE_ENVMAPCUBE),
                                           isFeatureEnabled(FEATURE_SHADOWS),
                                           isFeatureEnabled(FEATURE_FOG),
-                                          isFeatureEnabled(FEATURE_LIGHTMAP));
+                                          isFeatureEnabled(FEATURE_LIGHTMAP),
+                                          isFeatureEnabled(FEATURE_UNSCALEDLIGHTS));
 
     vec3 eyeNormal = transpose(mat3(uViewInv)) * normal;
     eyeNormal = 0.5 * eyeNormal + 0.5;
 
 #ifdef R_LIGHTING_MODERN
-    // G-buffer packing: roughness in the eye normal alpha, metallic in the high nibble of the lightmap alpha.
+    // G-buffer packing: roughness in the eye normal alpha, metallic in the top 3 bits of the lightmap alpha.
     // shortcut: envmap and bumpyshiny textures share one binding, so both take the env-mapped inference; upgrade
     // by adding a feature flag if bumpyshiny surfaces need their own look.
     vec2 material = guessMaterial(mainTexSample, isFeatureEnabled(FEATURE_ENVMAP), false);

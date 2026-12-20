@@ -88,6 +88,7 @@ public:
     void setOnUsedScript(std::string script) { _onUsed = std::move(script); }
     /** Appearances marked hostile in placeables.2da read as hostile objects. */
     bool isHostileAppearance() const { return _hostileAppearance; }
+    void setHostileAppearance(bool hostile) { _hostileAppearance = hostile; }
     /** Destruction animation and pending deletion do not change the HP predicate. */
     bool isDead() const override { return !_plot && currentHitPoints() <= 0; }
     bool isLocked() const { return _lock.isLocked(); }
@@ -294,6 +295,11 @@ public:
     void setLastEnteredId(uint32_t objectId) { _lastEnteredId = objectId; }
     void onClosed(uint32_t closerId);
     void runOnUsed(std::shared_ptr<Object> usedBy);
+    /**
+     * The object that last used this placeable, which GetLastUsedBy reports
+     * outside the OnUsed script too; kObjectInvalid before any use.
+     */
+    uint32_t lastUsedBy() const { return _lastUsedBy; }
     void runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item);
     void setOnDialog(std::string onDialog) { _onDialog = std::move(onDialog); }
 
@@ -344,6 +350,10 @@ private:
     bool _notBlastable {false};
     bool _groundPile {false};
     uint32_t _appearance {0};
+    /** Whether the placeable is drawn in its tint colour. */
+    uint8_t _useTweakColor {0};
+    /** The placeable's tint colour, a 0xBBGGRR value. */
+    uint32_t _tweakColor {0};
     int _appearanceNameStrRef {-1};
     float _canSeeHeight {kEyeHeight};
     uint8_t _hardness {0};
@@ -351,6 +361,7 @@ private:
     uint8_t _will {0};
     uint8_t _ref {0};
     uint32_t _lastEnteredId {script::kObjectInvalid};
+    uint32_t _lastUsedBy {script::kObjectInvalid};
     bool _hasInventory {false};
     bool _useSearch {false};
     bool _partyInteract {false};

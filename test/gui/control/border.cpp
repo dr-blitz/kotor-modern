@@ -43,7 +43,17 @@ public:
         sizes.push_back(size);
     }
     void drawQuad(const glm::ivec2 &, const glm::ivec2 &, glm::vec4) override {}
+    // Each run of pieces is kept whole, and its pieces are recorded as
+    // drawImage records an image.
+    void drawImages(Texture *, const std::vector<ImageQuad> &quads, glm::vec4, ImageAlphaMode, int) override {
+        batches.push_back(quads);
+        for (const auto &quad : quads) {
+            positions.push_back(quad.position);
+            sizes.push_back(quad.size);
+        }
+    }
 
+    std::vector<std::vector<ImageQuad>> batches;
     std::vector<glm::ivec2> positions;
     std::vector<glm::ivec2> sizes;
 };
@@ -56,7 +66,8 @@ TEST(ControlBorder, an_oversized_fill_only_border_fills_the_whole_control) {
     graphics.init();
     resources.init();
     scene.init();
-    EXPECT_CALL(graphics.context(), withBlendMode(_, _)).WillOnce(Invoke([](BlendMode, const std::function<void()> &block) { block(); }));
+    // The render pass draws each piece in its texture's blending.
+    EXPECT_CALL(graphics.context(), withBlendMode(_, _)).Times(0);
 
     auto fill = std::make_shared<Texture>("fill", TextureType::TwoDim, Texture::Properties {});
     fill->setPixels(4, 4, PixelFormat::RGBA8, Texture::Layer {std::make_shared<ByteBuffer>(64, 0)});
@@ -70,6 +81,7 @@ TEST(ControlBorder, an_oversized_fill_only_border_fills_the_whole_control) {
     RecordingRenderPass pass;
     control.render({640, 480}, {3, 4}, pass);
 
+    ASSERT_EQ(1u, pass.batches.size());
     ASSERT_EQ(1u, pass.positions.size());
     EXPECT_EQ(glm::ivec2(13, 24), pass.positions.front());
     EXPECT_EQ(glm::ivec2(24, 28), pass.sizes.front());

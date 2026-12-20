@@ -49,7 +49,6 @@ enum class ResourceOwner {
     SaveSlot,
     ActiveModule,
     ActiveModuleState,
-    TemporaryDiscovery,
     /// A mod folder the load-order manager mounted. Its own owner so that the
     /// manager can retire and re-add the whole load order without disturbing a
     /// module, a save or the game's global sources.

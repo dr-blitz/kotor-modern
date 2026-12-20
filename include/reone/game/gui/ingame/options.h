@@ -113,9 +113,10 @@ private:
 
     /**
      * The gameplay options page, opened from BTN_GAMEPLAY. The difficulty
-     * level, mouse look, companions levelling up by themselves and combat
-     * movement are handled, and BTN_MOUSE opens the mouse settings; the other
-     * options are drawn as laid out.
+     * level, companions levelling up, mouse look, autosave, the reversed
+     * minigame axis, combat movement and TSL's reversed in-game axis are
+     * handled, and BTN_MOUSE opens the mouse settings; the other options are
+     * drawn as laid out.
      */
     struct GameplayControls {
         std::shared_ptr<gui::Button> BTN_BACK;
@@ -123,24 +124,30 @@ private:
         std::shared_ptr<gui::Button> BTN_DIFFICULTY;
         std::shared_ptr<gui::Button> BTN_DIFFLEFT;
         std::shared_ptr<gui::Button> BTN_DIFFRIGHT;
+        std::shared_ptr<gui::ToggleButton> CB_AUTOSAVE;
         std::shared_ptr<gui::Button> BTN_MOUSE;
         std::shared_ptr<gui::ToggleButton> CB_DISABLEMOVE;
         std::shared_ptr<gui::ToggleButton> CB_INVERTCAM;
         std::shared_ptr<gui::ToggleButton> CB_LEVELUP;
+        std::shared_ptr<gui::ToggleButton> CB_REVERSE;
+        /** TSL only. */
+        std::shared_ptr<gui::ToggleButton> CB_REVERSE_INGAME;
         std::shared_ptr<gui::Label> LBL_TITLE;
         std::shared_ptr<gui::ListBox> LB_DESC;
     };
 
     /**
-     * The graphics options page, opened from BTN_GRAPHICS. Shadows and grass
-     * are handled; the brightness slider is shown but cannot be moved, and
-     * the other controls are drawn as laid out.
+     * The graphics options page, opened from BTN_GRAPHICS. The brightness,
+     * shadows and grass are handled, and TSL's Force Speed where the layout
+     * has it; the other controls are drawn as laid out.
      */
     struct GraphicsControls {
         std::shared_ptr<gui::Button> BTN_ADVANCED;
         std::shared_ptr<gui::Button> BTN_BACK;
         std::shared_ptr<gui::Button> BTN_DEFAULT;
         std::shared_ptr<gui::Button> BTN_RESOLUTION;
+        /** TSL only, and only in some of its layouts. */
+        std::shared_ptr<gui::ToggleButton> CB_FORCESPEED;
         std::shared_ptr<gui::ToggleButton> CB_GRASS;
         std::shared_ptr<gui::ToggleButton> CB_SHADOWS;
         std::shared_ptr<gui::ListBox> LB_DESC;
@@ -209,26 +216,24 @@ private:
     };
 
     /**
-     * KotOR's advanced sound options page, opened from the sound page's
-     * BTN_ADVANCED. Its changes wait for OK (BTN_BACK); Cancel and Escape
-     * drop them.
+     * The advanced sound options page, opened from the sound page's
+     * BTN_ADVANCED: the Environmental Effects switch. Its changes wait for OK
+     * (BTN_BACK); Cancel and Escape drop them.
      */
     struct AdvancedSoundControls {
         std::shared_ptr<gui::Button> BTN_BACK;
         std::shared_ptr<gui::Button> BTN_CANCEL;
         std::shared_ptr<gui::Button> BTN_DEFAULT;
-        std::shared_ptr<gui::Button> BTN_EAX;
-        std::shared_ptr<gui::ToggleButton> CB_FORCESOFTWARE;
+        /** The layout's CB_FORCESOFTWARE. */
+        std::shared_ptr<gui::ToggleButton> CB_ENVEFFECTS;
         std::shared_ptr<gui::ListBox> LB_DESC;
     };
 
-    /**
-     * The mouse settings page, opened from the gameplay page's BTN_MOUSE.
-     * The sensitivity is handled; reversing the buttons is drawn as laid out.
-     */
+    /** The mouse settings page, opened from the gameplay page's BTN_MOUSE: the sensitivity and reversed buttons. */
     struct MouseControls {
         std::shared_ptr<gui::Button> BTN_BACK;
         std::shared_ptr<gui::Button> BTN_DEFAULT;
+        std::shared_ptr<gui::ToggleButton> CB_REVBUTTONS;
         std::shared_ptr<gui::ListBox> LB_DESC;
         std::shared_ptr<gui::Slider> SLI_MOUSESEN;
     };
@@ -271,8 +276,8 @@ private:
 
     std::shared_ptr<gui::IGUI> _advancedSoundGUI;
     AdvancedSoundControls _advancedSoundControls;
-    /** Force Software as the advanced sound page shows it, until OK keeps it. */
-    bool _forceSoftware {false};
+    /** Whether the advanced sound page has environmental effects on, until OK keeps it. */
+    bool _environmentalEffects {false};
 
     std::shared_ptr<gui::IGUI> _mouseGUI;
     MouseControls _mouseControls;
@@ -290,8 +295,10 @@ private:
     /** Show \p strRef in a page's description box. */
     void describe(gui::ListBox &box, int strRef);
     void describe(gui::ListBox &box, const std::string &text);
-    /** Show \p strRef in a page's description box, saying the option takes effect at the next start. */
+    /** Show \p strRef in a page's description box, as the text overload does. */
     void describeForNextStart(gui::ListBox &box, int strRef);
+    /** The text, and in an English game the note that the option takes effect at the next start. */
+    void describeForNextStart(gui::ListBox &box, const std::string &text);
 
     /** Load the feedback options page and wire its rows and buttons. */
     void loadFeedbackPanel();
@@ -303,8 +310,10 @@ private:
 
     /** Load the gameplay options page and wire its buttons. */
     void loadGameplayPanel();
-    /** Open the gameplay page on the current difficulty and Mouse Look. */
+    /** Open the gameplay page on the current options. */
     void openGameplayPanel();
+    /** Show the difficulty and each checkbox as the options have them. */
+    void showGameplayOptions();
     /** Step the difficulty level down or up, within the levels the player can pick. */
     void lowerDifficulty();
     void raiseDifficulty();
@@ -345,17 +354,21 @@ private:
     void openSoundPanel();
     void showVolumes();
 
-    /** Load KotOR's advanced sound options page and wire its controls. */
+    /** Load the advanced sound options page and wire its controls. */
     void loadAdvancedSoundPanel();
-    /** Open the advanced sound page on the current options, describing Force Software. */
+    /** Open the advanced sound page on the current options, describing the environmental effects and whether the device renders them. */
     void openAdvancedSoundPanel();
-    /** Show Force Software as the page holds it; while it is on, the EAX controls are disabled. */
-    void showForceSoftware();
+    /**
+     * Show the environmental effects as the page holds them. Where the device
+     * renders none, the checkbox is off and disabled.
+     */
+    void showAdvancedSound();
 
     /** Load the mouse settings page and wire its slider and buttons. */
     void loadMousePanel();
-    /** Open the mouse page on the current sensitivity, describing it. */
+    /** Open the mouse page on the current options, describing the sensitivity. */
     void openMousePanel();
+    void showMouseOptions();
 
     /** Every toggle on an options page, and every row of its option list, is a checkbox drawn in the GUI's colours. */
     void showCheckBoxes(gui::IGUI &panel);

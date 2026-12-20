@@ -202,6 +202,8 @@ struct GraphicsOptions {
     bool watermark {false};
     /** Frame rate cap in frames per second, 0 to 1000; 0 is unlimited. */
     int maxFps {0};
+    /** Ask for a debug context and log what the driver reports through KHR_debug. */
+    bool debugOutput {false};
     bool grass {true};
     /**
      * Draw the shadow of the selected shadow light, or none at all.
@@ -262,6 +264,11 @@ struct GraphicsOptions {
     float subsurface {0.5f};
     /** Show the velocity buffer as the output; not persisted. */
     bool debugVelocity {false};
+    /**
+     * Each colour channel of the finished frame is raised to this power; 1
+     * leaves the frame as drawn, less brightens it and more darkens it.
+     */
+    float gamma {1.0f};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     int anisotropicFiltering {2};
@@ -284,6 +291,12 @@ struct GraphicsOptions {
     bool modernUi {true};
     /** Graphics backend: OpenGL (default) or Vulkan (Phase 3.2 probe/foundation). */
     RendererBackend rendererBackend {RendererBackend::OpenGL};
+    /**
+     * The pointer's size: at 1 it is its image's size on an 800x600 screen,
+     * growing with the screen and the GUI scale as the HUD does; by default
+     * half that. Above zero and at most 8.
+     */
+    float cursorScale {0.5f};
 };
 
 inline void applyQualityPreset(GraphicsOptions &options, QualityPreset preset) {

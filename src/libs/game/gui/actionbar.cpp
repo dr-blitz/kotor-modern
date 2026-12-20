@@ -32,6 +32,7 @@
 #include "reone/game/forcerules.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
@@ -43,7 +44,6 @@
 namespace reone {
 namespace game {
 
-static constexpr int kActionWidth = 26;
 /** The tutorial window that scrolling an action menu brings. */
 static constexpr int kActionMenuTutorial = 5;
 /** Each form announces its selection with its own message, in form order. */
@@ -338,7 +338,7 @@ void ActionBar::handleMouseButtonDown(size_t slotIndex) {
             } else {
                 order = [this, leader, spell = ctxAction.spell]() { _game.sendMenuCast(*leader, spell, leader); };
             }
-            debug(str(boost::format("Spell selected: actor=%u spell=%d target=%u") % leader->id() % static_cast<int>(ctxAction.spell->type) % leader->id()), LogChannel::Combat);
+            debug(LogChannel::Combat, "Spell selected: actor=%u spell=%d target=%u", leader->id(), static_cast<int>(ctxAction.spell->type), leader->id());
         }
     }
     if (!leader->partyCombatMode()) {
@@ -632,24 +632,19 @@ void ActionBar::update(float dt) {
     }
 }
 
-void ActionBar::render(float layoutScale) {
+void ActionBar::render() {
     for (const Slot &slot : _slots) {
         const std::vector<ContextAction> &actions = slot.slot.actions;
         if (actions.empty()) {
             continue;
         }
 
-        gui::Control::Extent slotExtent = slot.button->extent();
-        // Icons are artwork in the button's layout space, not text.
-        float iconSize = kActionWidth * layoutScale;
-        int centerX, centerY;
-        slotExtent.getCenter(centerX, centerY);
-        float x = centerX - iconSize / 2;
-        float y = centerY - iconSize / 2;
-
+        // The icon fills the slot's icon control, where and as large as the
+        // layout has it.
+        const gui::Control::Extent &icon = slot.action->extent();
         glm::mat4 transform(1.0f);
-        transform = glm::translate(transform, glm::vec3(x, y, 0.0f));
-        transform = glm::scale(transform, glm::vec3(iconSize, iconSize, 1.0f));
+        transform = glm::translate(transform, glm::vec3(icon.left, icon.top, 0.0f));
+        transform = glm::scale(transform, glm::vec3(icon.width, icon.height, 1.0f));
         // Every slot is greyed while the leader is down.
         const ContextAction &action = actions[slot.slot.indexSelected];
         renderContextActionIcon(action, transform, action.availability.available() && !_leaderDown, _services);

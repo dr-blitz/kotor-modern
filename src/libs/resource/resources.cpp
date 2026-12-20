@@ -23,6 +23,9 @@
 #include "reone/resource/container/keybif.h"
 #include "reone/resource/container/rim.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/resource/exception/readfailed.h"
+#include "reone/system/exception/filenotfound.h"
+#include "reone/system/exception/fileread.h"
 #include "reone/system/logutil.h"
 
 namespace reone {
@@ -132,7 +135,6 @@ std::string describe(const ResourceSourceRef &source) {
         {ResourceOwner::SaveSlot, "save slot"},
         {ResourceOwner::ActiveModule, "module"},
         {ResourceOwner::ActiveModuleState, "module state"},
-        {ResourceOwner::TemporaryDiscovery, "module being prepared"},
         {ResourceOwner::Mod, "mod"}};
     auto text = forms.at(source.form) + " " + (source.path.empty() ? std::string("in memory") : source.path.string());
     text += " (";
@@ -155,32 +157,41 @@ Resource Resources::get(const ResourceId &id) {
 }
 
 std::optional<Resource> Resources::find(const ResourceId &id) {
-    return findExcludingOwners(id, {});
-}
-
-std::optional<Resource> Resources::findExcludingOwners(
-    const ResourceId &id,
-    const std::set<ResourceOwner> &excludedOwners) {
     for (const auto *container : _containers.candidates(holds(id))) {
-        if (excludedOwners.count(container->owner) != 0) {
+        auto source = makeSourceRef(*container, id);
+        // The bytes are read before anything is made of the source, so that a
+        // read that fails still has the source to name. A mod's loose file can
+        // vanish under the running game, so an unreadable mod source yields to
+        // the next source; any other unreadable winner fails the lookup.
+        std::optional<ByteBuffer> data;
+        std::string failure;
+        try {
+            data = container->provider->findResourceData(id);
+        } catch (const FileReadException &e) {
+            failure = e.what();
+        } catch (const FileNotFoundException &e) {
+            failure = e.what();
+        }
+        if (data) {
+            return Resource {std::move(*data), std::move(source)};
+        }
+        if (failure.empty()) {
             continue;
         }
-        try {
-            auto data = container->provider->findResourceData(id);
-            if (data) {
-                return Resource {std::move(*data), makeSourceRef(*container, id)};
-            }
-            warn("Failed to read resource " + id.string() + " from " +
-                 describe(makeSourceRef(*container, id)) + "; trying next source",
-                 LogChannel::Resources);
-        } catch (const std::exception &ex) {
-            warn("Error reading resource " + id.string() + " from " +
-                 describe(makeSourceRef(*container, id)) + ": " + ex.what() +
-                 "; trying next source",
-                 LogChannel::Resources);
+        if (container->owner != ResourceOwner::Mod) {
+            throw ResourceReadException(id, std::move(source), failure);
         }
+        warn("Failed to read resource " + id.string() + " from " + describe(source) + ": " + failure +
+                 "; trying next source",
+             LogChannel::Resources);
     }
     return std::nullopt;
+}
+
+std::unique_ptr<IResources> Resources::detached(const std::set<ResourceOwner> &excludedOwners) const {
+    auto copy = std::make_unique<Resources>();
+    copy->_containers = _containers.detached(excludedOwners);
+    return copy;
 }
 
 std::optional<ResourceSourceRef> Resources::locate(const ResourceId &id) const {

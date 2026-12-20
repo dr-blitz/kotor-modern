@@ -28,20 +28,15 @@
 #include "reone/game/types.h"
 #include "reone/graphics/di/services.h"
 #include "reone/gui/guis.h"
-#include "reone/gui/sceneinitializer.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/exception/notfound.h"
-#include "reone/resource/provider/models.h"
 #include "reone/resource/strings.h"
-#include "reone/scene/di/services.h"
-#include "reone/scene/graphs.h"
 
 using namespace reone::audio;
 
 using namespace reone::graphics;
 using namespace reone::gui;
 using namespace reone::resource;
-using namespace reone::scene;
 
 namespace reone {
 
@@ -54,6 +49,13 @@ static constexpr int kAutoLevelUpConfirmStrRef = 36811;
 
 /** The experience table's amount for a level no experience reaches. */
 static constexpr uint32_t kUnreachableExperience = 0xFFFFFFFF;
+
+// A mouse button going down on the 3D view's button turns the character a
+// step, the left button one way and the right the other, and the button
+// held goes on turning it smoothly, as far each tenth of a second.
+static constexpr float kTurnStepDegrees = 10.0f;
+static constexpr float kTurnStepSeconds = 0.1f;
+static constexpr float kTurnDegreesPerSecond = kTurnStepDegrees / kTurnStepSeconds;
 
 // The Force mastery lines, one per group of Jedi and Sith classes, for Pure
 // Good and for Pure Evil powers.
@@ -131,6 +133,9 @@ void CharacterMenu::onGUILoaded() {
     }
 
     turnK1PartyArrowRight();
+    if (_controls.BTN_3DCHAR) {
+        _controls.BTN_3DCHAR->setOnSelectionChanged([this](bool selected) { _turnButtonHovered = selected; });
+    }
     // The alignment meter shows the character's alignment; it is not moved.
     _controls.SLD_ALIGN->setDisabled(true);
     // The level-up buttons' texts pulse until the pointer first leaves them.
@@ -160,16 +165,20 @@ void CharacterMenu::onGUILoaded() {
         _controls.BTN_CHANGE2->setOnClick([this]() { changeCharacter(2); });
         // The arrows step through the party: left to the member before the
         // leader, right to the next.
-        findControl<Button>("BTN_CHARLEFT")->setOnClick([this]() {
-            if (_game.party().selectPreviousStandingMember()) {
-                refreshControls();
-            }
-        });
-        findControl<Button>("BTN_CHARRIGHT")->setOnClick([this]() {
-            if (_game.party().selectNextStandingMember()) {
-                refreshControls();
-            }
-        });
+        if (auto left = findControl<Button>("BTN_CHARLEFT")) {
+            left->setOnClick([this]() {
+                if (_game.party().selectPreviousStandingMember()) {
+                    refreshControls();
+                }
+            });
+        }
+        if (auto right = findControl<Button>("BTN_CHARRIGHT")) {
+            right->setOnClick([this]() {
+                if (_game.party().selectNextStandingMember()) {
+                    refreshControls();
+                }
+            });
+        }
         _controls.BTN_SCRIPTS->setOnClick([this]() {
             openScriptSelectPanel();
         });
@@ -179,6 +188,22 @@ void CharacterMenu::onGUILoaded() {
 
 bool CharacterMenu::handle(const input::Event &event) {
     if (!_scriptSelectOpen) {
+        const bool press = event.type == input::EventType::MouseButtonDown;
+        if ((press || event.type == input::EventType::MouseButtonUp) &&
+            (event.button.button == input::MouseButton::Left || event.button.button == input::MouseButton::Right)) {
+            const int way = event.button.button == input::MouseButton::Left ? -1 : 1;
+            // The left button pressed ends a turn the right button holds;
+            // on the view's button it turns the character its own way.
+            if (press && way == -1 && _heldTurn == 1) {
+                _heldTurn.reset();
+            }
+            if (press && _turnButtonHovered && !_heldTurn) {
+                _heldTurn = way;
+                turnShownCreature(way, kTurnStepDegrees);
+            } else if (!press && _heldTurn == way) {
+                _heldTurn.reset();
+            }
+        }
         return GameGUI::handle(event);
     }
     // The panel is modal; Escape leaves it the same way as Back.
@@ -195,6 +220,9 @@ void CharacterMenu::update(float dt) {
     _controls.BTN_LEVELUP->setVisible(leader->isLevelUpPending());
     _controls.BTN_AUTO->setVisible(leader->isLevelUpPending());
     GameGUI::update(dt);
+    if (_heldTurn) {
+        turnShownCreature(*_heldTurn, kTurnDegreesPerSecond * dt);
+    }
     if (_scriptSelectOpen) {
         _scriptSelectGUI->update(dt);
         // A row describes itself when it gains focus.
@@ -213,6 +241,7 @@ void CharacterMenu::render() {
 }
 
 void CharacterMenu::clearSelection() {
+    _heldTurn.reset();
     if (_scriptSelectOpen) {
         closeScriptSelectPanel();
     }
@@ -279,6 +308,8 @@ void CharacterMenu::openScriptSelectPanel() {
         }
     }
     _scriptDescribedRow = -1;
+    // The modal panel takes the mouse, so no turn is left held behind it.
+    _heldTurn.reset();
     _scriptSelectOpen = true;
     _game.requestTutorialWindow(kScriptSelectTutorial);
 }
@@ -359,10 +390,9 @@ void CharacterMenu::refreshControls() {
     _controls.LBL_CHA->setTextMessage(std::to_string(partyLeader->getEffectiveAbilityScore(Ability::Charisma)));
     _controls.LBL_CHA_MOD->setTextMessage(describeAbilityModifier(partyLeader->getEffectiveAbilityModifier(Ability::Charisma)));
 
-    SavingThrows savingThrows(attributes.getAggregateSavingThrows());
-    _controls.LBL_FORTITUDE_STAT->setTextMessage(std::to_string(savingThrows.fortitude));
-    _controls.LBL_REFLEX_STAT->setTextMessage(std::to_string(savingThrows.reflex));
-    _controls.LBL_WILL_STAT->setTextMessage(std::to_string(savingThrows.will));
+    _controls.LBL_FORTITUDE_STAT->setTextMessage(std::to_string(partyLeader->getSavingThrow(SavingThrow::Fortitude)));
+    _controls.LBL_REFLEX_STAT->setTextMessage(std::to_string(partyLeader->getSavingThrow(SavingThrow::Reflex)));
+    _controls.LBL_WILL_STAT->setTextMessage(std::to_string(partyLeader->getSavingThrow(SavingThrow::Will)));
 
     _controls.LBL_EXPERIENCE_STAT->setTextMessage(std::to_string(partyLeader->xp()));
     // The experience table's amount at the leader's level prints signed; it
@@ -426,55 +456,30 @@ void CharacterMenu::refreshPortraits() {
     _controls.BTN_CHANGE2->setHilightFill(partyMember2 ? partyMember2->portraitResRefForGoodEvil() : std::string());
 }
 
-void CharacterMenu::refresh3D() {
-    auto &sceneGraph = _services.scene.graphs.get(kSceneCharacter);
-    float aspect = _controls.LBL_3DCHAR->extent().width / static_cast<float>(_controls.LBL_3DCHAR->extent().height);
-
-    SceneInitializer(sceneGraph)
-        .aspect(aspect)
-        .depth(kDefaultClipPlaneNear, 10.0f)
-        .modelSupplier(bind(&CharacterMenu::getSceneModel, this, std::placeholders::_1))
-        .modelOffset(glm::vec2(0.0f, 1.7f))
-        .cameraFromModelNode("camerahook")
-        .invoke();
-
-    _controls.LBL_3DCHAR->setSceneName(kSceneCharacter);
+void CharacterMenu::open() {
+    _shownCreature.reset();
+    _heldTurn.reset();
+    refreshControls();
 }
 
-std::shared_ptr<ModelSceneNode> CharacterMenu::getSceneModel(ISceneGraph &sceneGraph) const {
-    auto partyLeader = _game.party().getLeader();
-
-    std::shared_ptr<Creature> character =
-        _game.newPresentationCreature(sceneGraph.name());
-    character->setFacing(-glm::half_pi<float>());
-    character->setAppearance(partyLeader->appearance());
-    // The leader is shown with its own good/evil.
-    character->setGoodEvil(partyLeader->goodEvil());
-    // A disguise previews over the texture variation the leader shows.
-    character->takeShownTextureVariation(*partyLeader);
-
-    for (auto &item : partyLeader->equipment()) {
-        switch (item.first) {
-        case InventorySlots::body: {
-            auto previewItem = _game.newPresentationItem();
-            previewItem->clone(*item.second);
-            character->equip(item.first, previewItem);
-            break;
-        }
-        default:
-            break;
-        }
+void CharacterMenu::refresh3D() {
+    std::shared_ptr<Creature> leader(_game.party().getLeader());
+    if (!leader || (_shownCreature && _shownLeader.lock() == leader && _shownGoodEvil == leader->goodEvil())) {
+        return;
     }
-
+    auto &sceneGraph = newViewGraph(kSceneCharacter);
+    _shownCreature = newShownCreature(sceneGraph, *leader);
     // The sheet shows the outfit, not only the equipped armour.
-    character->setOutfitOverride(partyLeader->outfit());
-    character->loadAppearance();
-    character->updateModelAnimation();
+    _shownCreature->setOutfitOverride(leader->outfit());
+    _shownLeader = leader;
+    _shownGoodEvil = leader->goodEvil();
+    showCreatureView(*_controls.LBL_3DCHAR, sceneGraph, *_shownCreature, leader->goodEvil(), leader->tag(), true);
+}
 
-    auto sceneModel = sceneGraph.newModel(_services.resource.models.get("charmain_light"), ModelUsage::GUI);
-    sceneModel->attach("charmain_light", *character->sceneNode());
-
-    return sceneModel;
+void CharacterMenu::turnShownCreature(int way, float degrees) {
+    if (_shownCreature) {
+        _shownCreature->setFacing(_shownCreature->getFacing() + way * glm::radians(degrees));
+    }
 }
 
 } // namespace game

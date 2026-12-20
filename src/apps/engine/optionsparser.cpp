@@ -23,7 +23,7 @@
 #include <iostream>
 #include <optional>
 
-#include "reone/system/types.h"
+#include "reone/system/logspec.h"
 
 using namespace boost::program_options;
 
@@ -42,13 +42,11 @@ static float positiveFiniteScale(const variables_map &vars, const char *name) {
     return value;
 }
 
+/** The largest pointer scale: eight times the pointer's own size already fills much of a screen. */
+static constexpr float kMaxCursorScale = 8.0f;
+
 std::unique_ptr<Options> OptionsParser::parse() {
     auto options = std::make_unique<Options>();
-
-    int defaultLogChannels = 0;
-    for (auto &channel : options->logging.channels) {
-        defaultLogChannels |= static_cast<int>(channel);
-    }
 
     // Initialize options description
 
@@ -56,6 +54,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     descCommon.add_options()                                                                                                    //
         ("game", value<std::string>(), "path to game directory")                                                                //
         ("help,h", bool_switch(), "show this help and exit")                                                                   //
+        ("root", value<std::vector<std::string>>(), "further TSL content folder laid out like the game's; repeat, later wins")  //
         ("commands-file", value<std::string>()->default_value(""), "execute console commands from a file at startup")           //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
@@ -76,6 +75,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("stretch", value<bool>()->default_value(options->graphics.stretch), "stretch to the window's shape")                   //
         ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
         ("grass", value<bool>()->default_value(options->graphics.grass), "enable grass")                                        //
+        ("brightness", value<int>()->default_value(options->game.brightness), "brightness, from 0 to 100")                      //
+        ("forcespeed", value<bool>()->default_value(options->game.forceSpeed), "draw the speed blur (TSL)")                     //
         ("shadows", value<bool>()->default_value(options->graphics.shadows), "enable shadows")                                  //
         ("softshadows", value<bool>()->default_value(options->graphics.softShadows), "enable soft shadows")                     //
         ("particles", value<bool>()->default_value(options->graphics.particles), "enable emitter particles")                    //
@@ -125,17 +126,17 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("guianchor", value<std::string>()->default_value(""), "center, left, right, top, bottom or a corner")                   //
         ("hudsafe", value<bool>()->default_value(!options->graphics.guiHudAtEdges), "keep the HUD inside the interface box")     //
         ("modernui", value<bool>()->default_value(options->graphics.modernUi), "modern kotor-modern panel look")                 //
+        ("cursorscale", value<float>()->default_value(options->graphics.cursorScale), "pointer scale")                          //
         ("musicvol", value<int>()->default_value(options->audio.musicVolume), "music volume in percents")                       //
         ("voicevol", value<int>()->default_value(options->audio.voiceVolume), "voice volume in percents")                       //
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
-        ("forcesoftware", value<bool>()->default_value(options->audio.forceSoftware), "force software sound")                   //
+        ("enveffects", value<bool>()->default_value(options->audio.environmentalEffects), "enable environmental effects")       //
         ("voices2d", value<int>()->default_value(options->audio.voices2D), "number of 2D voices, half for streams")             //
         ("voices3d", value<int>()->default_value(options->audio.voices3D), "number of 3D voices")                               //
         ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
         ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
-        ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
-        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask for debug and info messages");
+        ("logsev", value<std::string>()->default_value(formatLogSpec(options->logging.spec)), "log levels, such as info or info,script=trace");
 
     options_description descCmdLine {"Usage"};
     descCmdLine.add(descCommon);
@@ -175,8 +176,15 @@ std::unique_ptr<Options> OptionsParser::parse() {
     // Convert Boost options to game options
 
     options->game.path = vars.count("game") > 0 ? std::filesystem::path(vars["game"].as<std::string>()) : std::filesystem::current_path();
+    if (vars.count("root") > 0) {
+        for (const auto &root : vars["root"].as<std::vector<std::string>>()) {
+            options->game.contentRoots.emplace_back(root);
+        }
+    }
     options->game.developer = vars["dev"].as<bool>();
     options->game.wheelZoom = vars["wheelzoom"].as<bool>();
+    options->game.brightness = std::clamp(vars["brightness"].as<int>(), 0, game::kMaxBrightness);
+    options->game.forceSpeed = vars["forcespeed"].as<bool>();
     options->game.configurationPath = std::filesystem::absolute(kConfigFilename);
     const std::string modsDir = vars["modsdir"].as<std::string>();
     options->game.modsRoot = modsDir.empty() ? options->game.path / "mods" : std::filesystem::path(modsDir);
@@ -227,6 +235,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->frameTracePath = vars["frametrace"].as<std::string>();
     options->graphics.worldFullResolution = vars["fullresworld"].as<bool>();
     options->graphics.stretch = vars["stretch"].as<bool>();
+    options->graphics.debugOutput = options->game.developer;
     options->graphics.grass = vars["grass"].as<bool>();
     options->graphics.shadows = vars["shadows"].as<bool>();
     options->graphics.softShadows = vars["softshadows"].as<bool>();
@@ -418,56 +427,20 @@ std::unique_ptr<Options> OptionsParser::parse() {
     // other's opposite.
     options->graphics.guiHudAtEdges = !vars["hudsafe"].as<bool>();
     options->graphics.modernUi = vars["modernui"].as<bool>();
+    options->graphics.cursorScale = positiveFiniteScale(vars, "cursorscale");
+    if (options->graphics.cursorScale > kMaxCursorScale) {
+        throw std::invalid_argument("--cursorscale must be at most 8");
+    }
     options->audio.musicVolume = vars["musicvol"].as<int>();
     options->audio.voiceVolume = vars["voicevol"].as<int>();
     options->audio.soundVolume = vars["soundvol"].as<int>();
     options->audio.movieVolume = vars["movievol"].as<int>();
-    options->audio.forceSoftware = vars["forcesoftware"].as<bool>();
+    options->audio.environmentalEffects = vars["enveffects"].as<bool>();
     options->audio.voices2D = vars["voices2d"].as<int>();
     options->audio.voices3D = vars["voices3d"].as<int>();
     options->audio.streamedReverb = vars["envstreaming"].as<bool>();
     options->audio.unstreamedReverb = vars["envnonstreaming"].as<bool>();
-    options->logging.severity = static_cast<LogSeverity>(vars["logsev"].as<int>());
-
-    std::set<LogChannel> logChannels;
-    int logChannelsMask = vars["logch"].as<int>();
-    if ((logChannelsMask & static_cast<int>(LogChannel::Global)) != 0) {
-        logChannels.insert(LogChannel::Global);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Resources)) != 0) {
-        logChannels.insert(LogChannel::Resources);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Resources2)) != 0) {
-        logChannels.insert(LogChannel::Resources2);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Graphics)) != 0) {
-        logChannels.insert(LogChannel::Graphics);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Audio)) != 0) {
-        logChannels.insert(LogChannel::Audio);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::GUI)) != 0) {
-        logChannels.insert(LogChannel::GUI);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Perception)) != 0) {
-        logChannels.insert(LogChannel::Perception);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Conversation)) != 0) {
-        logChannels.insert(LogChannel::Conversation);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Combat)) != 0) {
-        logChannels.insert(LogChannel::Combat);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script)) != 0) {
-        logChannels.insert(LogChannel::Script);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script2)) != 0) {
-        logChannels.insert(LogChannel::Script2);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script3)) != 0) {
-        logChannels.insert(LogChannel::Script3);
-    }
-    options->logging.channels = std::move(logChannels);
+    options->logging = parseLogSpec(vars["logsev"].as<std::string>());
 
     options->commandsFile = vars["commands-file"].as<std::string>();
 

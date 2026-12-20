@@ -97,11 +97,13 @@ public:
             return nullptr;
         auto self = const_cast<RecordingGUI *>(this);
         ControlType type = ControlType::Label;
-        if (tag.rfind("BTN_", 0) == 0)
+        if (tag.rfind("BTN_", 0) == 0 || (tag.size() > 4 && tag.compare(tag.size() - 4, 4, "_BTN") == 0))
             type = ControlType::Button;
         else if (tag.rfind("LBLH_", 0) == 0)
             type = ControlType::ImageButton;
-        else if (tag.rfind("LB_", 0) == 0)
+        else if (tag.rfind("SLD_", 0) == 0)
+            type = ControlType::Slider;
+        else if (tag.rfind("LB_", 0) == 0 || tag.rfind("LST_", 0) == 0)
             type = ControlType::ListBox;
         else if (tag.rfind("PB_", 0) == 0)
             type = ControlType::ProgressBar;
@@ -121,6 +123,13 @@ public:
             definition.PROTOITEM->EXTENT = {40, 0, 0, 280};
             definition.PROTOITEM->TEXT = definition.TEXT;
             definition.PROTOITEM->HILIGHT.emplace();
+            if (tag == "LB_ABILITY") {
+                definition.PROTOITEM->CONTROLTYPE = static_cast<int>(ControlType::ImageButton);
+                definition.SCROLLBAR.emplace();
+                definition.SCROLLBAR->CONTROLTYPE = static_cast<int>(ControlType::ScrollBar);
+                definition.SCROLLBAR->TAG = tag + "_SCROLL";
+                definition.SCROLLBAR->EXTENT = {300, 280, 0, 20};
+            }
         }
         auto control = std::shared_ptr<Control>(self->newControl(type, tag));
         control->load(definition);

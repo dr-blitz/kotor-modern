@@ -86,6 +86,13 @@ public:
      */
     virtual void setRoomReverb(bool reverb) = 0;
     /**
+     * Renders the rooms' environments, obstruction and air absorption, or
+     * with \p on false none of them. Sources already playing take it at
+     * once; with it back on, their obstruction is found again and eases in
+     * from none.
+     */
+    virtual void setEffectsOn(bool on) = 0;
+    /**
      * Sets how positional sources are found obstructed: as each one starts,
      * and again once it or the listener has moved, or the obstructions were
      * invalidated, as a budget of tests a second allows. A source takes its
@@ -188,6 +195,7 @@ public:
     void setStreamedGroups(std::set<int> groups) override;
     void setDryGroups(std::set<int> groups) override;
     void setRoomReverb(bool reverb) override;
+    void setEffectsOn(bool on) override;
     void setObstructionTest(ObstructionTest test) override;
     void invalidateObstruction() override;
     void setAmbientGroups(std::set<int> groups) override;
@@ -257,6 +265,8 @@ private:
     std::set<int> _dryGroups;
     /** See setRoomReverb. */
     bool _roomReverb {false};
+    /** See setEffectsOn. */
+    bool _effectsOn {true};
     ObstructionTest _obstructionTest;
     /** The source whose obstruction is worked out next. */
     size_t _nextObstructed {0};
@@ -312,6 +322,8 @@ private:
     bool isStreamed(const ActiveSource &active) const;
     /** Works out how obstructed a positional source is now, and with \p jump hears it so at once. */
     void obstruct(ActiveSource &active, bool jump);
+    /** Whether obstruction is heard: the effects are on and the device renders it. */
+    bool rendersObstruction() const;
     /** Whether a source's obstruction is out of date: it or the listener has moved, or it was invalidated. */
     bool isObstructionStale(const ActiveSource &active, const glm::vec3 &listener) const;
     /** Works out again how obstructed the stale sources are, as far as \p seconds of budget allow. */
