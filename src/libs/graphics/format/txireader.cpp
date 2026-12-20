@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
+#include <set>
 #include <stdexcept>
 
 #include "reone/system/logutil.h"
@@ -80,9 +81,15 @@ void TxiReader::processLine(const std::vector<std::string> &tokens) {
             beginCoords(State::LowerRightCoords, tokens);
             break;
         }
-        // Every other key takes a value.
+        // Every other key takes a value. Unknown keys are ignored, bare or not, so only known ones warn.
         if (tokens.size() < 2) {
-            warn("TXI: missing value for '" + key + "'");
+            static const std::set<std::string> kValueKeys {
+                "blending", "wateralpha", "cube", "envmaptexture", "bumpyshinytexture", "bumpmaptexture",
+                "bumpmapscaling", "numchars", "fontheight", "spacingr", "spacingb", "proceduretype", "numx", "numy",
+                "fps", "decal"};
+            if (kValueKeys.count(key) > 0) {
+                warn("TXI: missing value for '" + key + "'");
+            }
             break;
         }
         if (key == "blending") {

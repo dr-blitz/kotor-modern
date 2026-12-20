@@ -672,6 +672,11 @@ float gammaForBrightness(int brightness, bool tsl) {
     return 2.0f - 1.77f * level / static_cast<float>(kMaxBrightness);
 }
 
+float frameGamma(int brightness, bool tsl, bool modernLighting) {
+    const float gamma = gammaForBrightness(brightness, tsl);
+    return modernLighting ? gamma / gammaForBrightness(kDefaultBrightness, tsl) : gamma;
+}
+
 StartGraphicsOptions StartGraphicsOptions::load(const std::filesystem::path &path, const graphics::GraphicsOptions &running) {
     const auto configuration = ConfigurationFile::read(path);
     StartGraphicsOptions result;

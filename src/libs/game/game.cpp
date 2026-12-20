@@ -1799,7 +1799,9 @@ void Game::render() {
 // The finished frame is drawn over itself with each colour channel raised to
 // the gamma, unless that leaves it unchanged.
 void Game::renderGamma() {
-    const float exponent = _options.graphics.gamma;
+    // Per frame, so a live lighting toggle is honoured; classic keeps the gamma setBrightness stored.
+    const float exponent = _options.graphics.lighting == 1 ? frameGamma(_options.game.brightness, isTSL(), true)
+                                                           : _options.graphics.gamma;
     if (exponent == 1.0f) {
         return;
     }

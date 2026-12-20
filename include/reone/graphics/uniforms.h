@@ -81,8 +81,7 @@ struct GlobalUniforms {
     glm::mat4 viewInv {1.0f};
     /** The previous frame's projection times view, for motion vectors. */
     glm::mat4 prevViewProjection {1.0f};
-    /** The camera's projection times view without the sub-pixel jitter 
-ef projection may carry, for motion vectors. */
+    /** The camera's projection times view, without the sub-pixel jitter the projection may carry, for motion vectors. */
     glm::mat4 cameraViewProjection {1.0f};
     glm::vec4 cameraPosition {0.0f};
     glm::vec4 worldAmbientColor {1.0f};

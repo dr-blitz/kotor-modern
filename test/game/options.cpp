@@ -163,3 +163,19 @@ TEST(EnvironmentalEffectsOption, the_choice_is_kept_and_reaches_the_mixer) {
     EXPECT_TRUE(game.options().audio.environmentalEffects);
     EXPECT_EQ(*calls, (std::vector<bool> {false, true}));
 }
+
+TEST(FrameGamma, classic_takes_the_brightness_gamma) {
+    for (int brightness : {0, kDefaultBrightness, kMaxBrightness}) {
+        for (bool tsl : {false, true}) {
+            EXPECT_FLOAT_EQ(frameGamma(brightness, tsl, false), gammaForBrightness(brightness, tsl));
+        }
+    }
+}
+
+TEST(FrameGamma, modern_is_neutral_at_the_default_and_moves_with_the_slider) {
+    for (bool tsl : {false, true}) {
+        EXPECT_EQ(frameGamma(kDefaultBrightness, tsl, true), 1.0f);
+        EXPECT_LT(frameGamma(kDefaultBrightness + 20, tsl, true), 1.0f);
+        EXPECT_GT(frameGamma(kDefaultBrightness - 20, tsl, true), 1.0f);
+    }
+}

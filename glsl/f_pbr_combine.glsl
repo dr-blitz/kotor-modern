@@ -256,7 +256,9 @@ void main() {
                         float wrap = 0.5 * uSubsurface;
                         float wrapped = skin ? clamp((dot(normal, L) + wrap) / (1.0 + wrap), 0.0, 1.0) : NdotL;
                         vec3 diffuseTerm = NdotL + (wrapped - NdotL) * vec3(1.0, 0.35, 0.2);
-                        directD += kD * diffuseScale * radiance * diffuseTerm;
+                        // Every surface keeps PBR's 1/pi here, unscaled or not: modern exposure and tone mapping are
+                        // calibrated to it, and characters wash out without it.
+                        directD += kD / PI * radiance * diffuseTerm;
                     }
 #else
                     directD += kD * diffuseScale * radiance * NdotL;
@@ -302,7 +304,6 @@ void main() {
     color = max(color, vec3(0.0));
     color = mix(color, gammaToLinear(uFogColor.rgb), fog);
 
-    float alpha = step(0.0001, mainTexSample.a);
     // Bloom source: what exceeds a luminance threshold on the HDR radiance of self-illuminated surfaces.
     vec3 hilights = selfillumed * smoothstep(0.8, 1.0, rgbToLuma(color)) * color;
 #else

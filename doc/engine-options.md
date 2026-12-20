@@ -7,6 +7,7 @@ defaults below. `--help` (or `-h`) prints the options and exits without loading 
 | Option | Description | Default |
 | --- | --- | --- |
 | `game` | Path to the game directory | Current working directory |
+| `root` | Further TSL content folder laid out like the game's; repeat it, later wins | None |
 | `commands-file` | Run console commands from a file at startup | Empty |
 | `dev` | Enable developer mode | `0` |
 | `width`, `height` | Render width and height | `1024`, `768` |
@@ -25,6 +26,8 @@ defaults below. `--help` (or `-h`) prints the options and exits without loading 
 | `fullresworld` | Render the 3D world at the display's full pixel resolution | `0` |
 | `stretch` | Stretch the image to fill the window instead of preserving its aspect ratio | `0` |
 | `wheelzoom` | Zoom the follow camera with the mouse wheel | `0` |
+| `brightness` | Brightness, clamped to `0`-`100`; sets the gamma of the finished frame | `57` |
+| `forcespeed` | Draw the Force Speed blur (TSL) | `1` |
 | `grass` | Enable grass | `1` |
 | `shadows` | Enable shadows | `1` |
 | `softshadows` | Enable soft shadows | `1` |
@@ -40,6 +43,12 @@ defaults below. `--help` (or `-h`) prints the options and exits without loading 
 | `ssr` | Screen-space reflections | `0` |
 | `fxaa` | Enable anti-aliasing | `1` |
 | `sharpen` | Enable image sharpening | `1` |
+| `taa` | Modern lighting temporal anti-aliasing; replaces FXAA when active | `1` |
+| `render-scale` | Modern lighting internal render scale, clamped to `1.0`-`2.0` (configuration spelling `render_scale`) | `1` |
+| `auto-exposure` | Modern lighting clamped auto-exposure (configuration spelling `auto_exposure`) | `1` |
+| `rt-shadows` | Modern lighting ray-traced dynamic light shadows, DXR 1.1 (configuration spelling `rt_shadows`) | `0` |
+| `rt-reflections` | Modern lighting selective ray-traced reflections, DXR 1.1 (configuration spelling `rt_reflections`) | `0` |
+| `renderer` | Graphics backend: `opengl` or `vulkan` (probe/foundation) | `opengl` |
 | `dlaa` | Enable DLAA; requires modern lighting, an RTX GPU and Streamline runtime DLLs | `0` |
 | `exposure` | Modern lighting exposure in EV, from `-8` to `8` | `0` |
 | `bakedlightstrength` | Modern lighting lightmap strength; must be non-negative | `1` |

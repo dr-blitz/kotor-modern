@@ -146,6 +146,12 @@ constexpr int kDefaultBrightness = 57;
  * 15 first, up to the maximum.
  */
 float gammaForBrightness(int brightness, bool tsl);
+/**
+ * The exponent the finished frame is drawn at. Classic lighting takes
+ * gammaForBrightness; modern lighting's tone mapping is already calibrated, so
+ * there the default brightness is neutral and the slider moves relative to it.
+ */
+float frameGamma(int brightness, bool tsl, bool modernLighting);
 
 /**
  * The graphics options the game takes only as it starts: the display mode, the

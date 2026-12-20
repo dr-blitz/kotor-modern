@@ -18,7 +18,6 @@
 #include "reone/resource/container/folder.h"
 
 #include <algorithm>
-#include <limits>
 #include <system_error>
 #include <vector>
 

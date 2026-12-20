@@ -28,7 +28,6 @@
 #include "reone/resource/format/erfwriter.h"
 #include "reone/resource/replacementresources.h"
 #include "reone/resource/replacements.h"
-#include "reone/resource/exception/readfailed.h"
 #include "reone/resource/resources.h"
 #include "reone/system/stream/memoryoutput.h"
 
