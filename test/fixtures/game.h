@@ -51,6 +51,10 @@ class Gff;
 struct SaveSlotDescriptor;
 class SaveWorkingState;
 
+namespace generated {
+struct ARE;
+}
+
 }
 
 namespace scene {
@@ -84,6 +88,7 @@ class Trigger;
 struct SerializedIdentityContext;
 struct SaveOrchestrationSeams;
 struct SaveResult;
+struct SavedGame;
 
 class MockCameraStyles : public ICameraStyles, boost::noncopyable {
 public:
@@ -150,6 +155,8 @@ public:
     MOCK_METHOD(std::vector<FeatType>, getChoosableFeats, (const FeatChoice &choice), (const override));
     MOCK_METHOD(bool, hasPrerequisites, (FeatType type, const CreatureAttributes &attributes, const std::set<FeatType> &effectFeats, const std::set<FeatType> &chosen), (const override));
     MOCK_METHOD(std::vector<FeatDisplayEntry>, getLevelUpDisplayEntries, (const CreatureAttributes &attributes, const CreatureClass &clazz), (const override));
+    MOCK_METHOD(std::vector<FeatChartRow>, getFeatChart, (const CreatureAttributes &attributes, const CreatureClass &clazz, const std::string &tag, bool bonus), (const override));
+    MOCK_METHOD(std::vector<FeatChartRow>, getOwnedFeatChart, (const CreatureAttributes &attributes, const std::set<FeatType> &effectFeats), (const override));
     MOCK_METHOD(std::vector<FeatType>, addGrantedFeats, (CreatureAttributes & attributes, std::optional<RacialType> race, int experience, const std::string &tag, bool newCharacter), (const override));
 };
 
@@ -191,8 +198,6 @@ public:
     MockPortraits();
     ~MockPortraits() override;
 
-    MOCK_METHOD(std::shared_ptr<graphics::Texture>, getTextureByIndex, (int index), (const override));
-    MOCK_METHOD(std::shared_ptr<graphics::Texture>, getTextureByAppearance, (int appearance), (const override));
     MOCK_METHOD(const std::vector<Portrait> &, portraits, (), (const override));
 
 private:
@@ -232,9 +237,11 @@ public:
     MOCK_METHOD(std::shared_ptr<Spell>, get, (SpellType type), (const override));
     MOCK_METHOD(const RangeRow &, range, (int row), (const override));
     MOCK_METHOD((std::optional<std::reference_wrapper<const RangeRow>>), findRange, (int row), (const override));
+    MOCK_METHOD(std::vector<PowerChartRow>, getPowerChart, (const CreatureClass &clazz), (const override));
+    MOCK_METHOD(std::vector<PowerChartRow>, getKnownPowerChart, ((const std::function<bool(const Spell &)> &known), bool secretPowers), (const override));
     MOCK_METHOD(bool, isLevelUpCandidate, (SpellType type, const CreatureAttributes &attributes, const CreatureClass &clazz, const std::set<SpellType> &chosen), (const override));
     MOCK_METHOD(std::vector<SpellType>, getLevelUpCandidates, (const CreatureAttributes &attributes, const CreatureClass &clazz, const std::set<SpellType> &chosen), (const override));
-    MOCK_METHOD(std::vector<SpellDisplayEntry>, getLevelUpDisplayEntries, (const CreatureAttributes &attributes, const CreatureClass &clazz, const std::set<SpellType> &chosen, bool ownedForms), (const override));
+    MOCK_METHOD(std::vector<SpellDisplayEntry>, getLevelUpDisplayEntries, (const CreatureAttributes &attributes, const CreatureClass &clazz, const std::set<SpellType> &chosen), (const override));
     MOCK_METHOD(std::vector<SpellType>, getAutoLevelUpPowers, (const CreatureAttributes &attributes, const CreatureClass &clazz, Alignment alignment, int count, bool playerCharacter, const std::set<SpellType> &granted, const std::function<bool(SpellType)> &knownAndAffordable), (const override));
     MOCK_METHOD(std::vector<SpellType>, addGrantedPowers, (CreatureAttributes & attributes), (const override));
 
@@ -468,6 +475,7 @@ public:
         const SerializedIdentityContext &identityContext);
     static std::optional<int> savedScriptLoop(const Creature &creature);
     static void setDoorClosedWalkmesh(Door &door, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh);
+    static void loadAreaARE(Area &area, const resource::generated::ARE &are);
     static bool isSafeLocationPoint(const Area &area, const glm::vec3 &point, const Creature &creature);
     static glm::vec3 placedCreaturePosition(const Area &area, const glm::vec3 &position, const Creature &creature);
     static void setAreaWeatherlessRooms(Area &area, std::set<std::string> rooms);
@@ -493,6 +501,8 @@ public:
     static void clearSnapshotPlayers(Game &game);
     static void setTransitionInProgress(Game &game, bool inProgress);
     static void setSaveInProgress(Game &game, bool inProgress);
+    static void addSaveLoadCharacterArrows(SaveLoad &saveLoad, std::shared_ptr<gui::IGUI> gui);
+    static std::vector<uint32_t> listedSaveLoadSlots(SaveLoad &saveLoad, std::vector<SavedGame> saves);
     static void setSaveLoadPendingRequest(SaveLoad &saveLoad, uint64_t requestId);
     static bool consumeSaveLoadResult(
         SaveLoad &saveLoad, const std::optional<SaveResult> &result);

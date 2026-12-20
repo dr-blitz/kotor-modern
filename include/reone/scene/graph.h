@@ -158,8 +158,12 @@ public:
     virtual void clearForceSight() = 0;
     /** The Force Sight glow's pulse, between 0.5 and 1. */
     virtual float forceSightPulse() const = 0;
-    /** Seconds the scene has been shown for, a pause included: texture procedures run on it. */
-    virtual float textureTime() const = 0;
+    /**
+     * Seconds the scene has been shown for, a pause included: texture
+     * procedures run on it. A double, so that a long session's frames still
+     * add to it.
+     */
+    virtual double textureTime() const = 0;
 
     virtual bool testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const = 0;
     /**
@@ -349,6 +353,11 @@ public:
 
     void update(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
+    /**
+     * Takes over \p other's render pipeline, and the size it was made for,
+     * leaving \p other none: rendering at that size makes no new one.
+     */
+    void takeRenderPipeline(SceneGraph &other);
 
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
@@ -389,7 +398,7 @@ public:
         }
     }
     float forceSightPulse() const override;
-    float textureTime() const override { return _textureTime; }
+    double textureTime() const override { return _textureTime; }
 
     void addRoot(std::shared_ptr<ModelSceneNode> node) override;
     void addRoot(std::shared_ptr<WalkmeshSceneNode> node) override;
@@ -530,7 +539,7 @@ private:
     uint32_t _taaFrameIndex {0};
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
-    float _textureTime {0.0f};
+    double _textureTime {0.0};
 
     bool _updateRoots {true};
 

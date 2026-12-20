@@ -332,6 +332,14 @@ void HUD::onGUILoaded() {
         }
     }
 
+    // TSL's party bars show their art at the bar's size, cut to the value.
+    if (_game.isTSL()) {
+        for (auto &bar : {_controls.PB_VIT1, _controls.PB_VIT2, _controls.PB_VIT3,
+                          _controls.PB_FORCE1, _controls.PB_FORCE2, _controls.PB_FORCE3}) {
+            bar->setRevealsArt(true);
+        }
+    }
+
     // The menu strip and the action queue are icon artwork, magnified on any
     // modern screen, so they get their alpha edge reconstructed.
     for (auto &icon : {_controls.BTN_EQU, _controls.BTN_INV, _controls.BTN_CHAR,
@@ -398,6 +406,7 @@ void HUD::onGUILoaded() {
     }
     _controls.LBL_JOURNAL->setVisible(false);
     _controls.LBL_HEALTHBG->setVisible(false);
+    _controls.PB_HEALTH->setVisible(false);
     _controls.LBL_ITEMRCVD->setVisible(false);
     _controls.LBL_ITEMLOST->setVisible(false);
     _controls.LBL_LIGHTSHIFT->setVisible(false);
@@ -521,7 +530,11 @@ void HUD::onGUILoaded() {
     _controls.BTN_CHAR2->setOnClick([selectMember]() { selectMember(1); });
     _controls.BTN_CHAR3->setOnClick([selectMember]() { selectMember(2); });
 
-    _select.init(_controls.LBL_ARROW_MARGIN);
+    // The target menu's columns stand as the layout places them.
+    _select.init(_controls.LBL_ARROW_MARGIN,
+                 {SelectionOverlay::ColumnControls {_controls.BTN_TARGET0, _controls.BTN_TARGETUP0, _controls.BTN_TARGETDOWN0, _controls.LBL_TARGET0},
+                  SelectionOverlay::ColumnControls {_controls.BTN_TARGET1, _controls.BTN_TARGETUP1, _controls.BTN_TARGETDOWN1, _controls.LBL_TARGET1},
+                  SelectionOverlay::ColumnControls {_controls.BTN_TARGET2, _controls.BTN_TARGETUP2, _controls.BTN_TARGETDOWN2, _controls.LBL_TARGET2}});
 
     _barkBubble = std::make_unique<BarkBubble>(_game, _services);
     if (_game.isTSL()) {
@@ -855,16 +868,23 @@ bool HUD::handle(const input::Event &event) {
             return true;
         }
     }
-    // The HUD's controls come before the target menu floating over the world.
+    // The HUD's controls come before the world, and the target menu's
+    // controls, drawn over them, before both (holdsPointer).
     switch (event.type) {
     case input::EventType::MouseMotion: {
         if (holdsPointer(event.motion.x, event.motion.y)) {
             _select.clearHover();
             return _gui->handle(event);
         }
-        // Off the HUD's controls the HUD leaves the control it hovered, then
-        // the target menu takes the move.
-        const bool taken {_gui->handle(event)};
+        // Off the HUD's controls, or on a target menu control over them, the
+        // HUD leaves the control it hovered, then the target menu takes the
+        // move.
+        bool taken {false};
+        if (_select.controlAt(event.motion.x, event.motion.y)) {
+            _gui->clearSelection();
+        } else {
+            taken = _gui->handle(event);
+        }
         return _select.handle(event) || taken;
     }
     case input::EventType::MouseButtonDown:
@@ -874,6 +894,12 @@ bool HUD::handle(const input::Event &event) {
         // A press while the mouse turns the camera moves the leader; the
         // hidden pointer clicks no HUD control.
         if (event.button.button == input::MouseButton::Left && _game.isMouseLooking()) {
+            return _select.handle(event);
+        }
+        // A press on a target menu control goes to the menu alone; one on
+        // the target's name or health bar is left to the world, as a press
+        // on the target.
+        if (_select.controlAt(event.button.x, event.button.y)) {
             return _select.handle(event);
         }
         break;
@@ -893,7 +919,19 @@ bool HUD::holdsPointer(int x, int y) const {
     if (isPausePanelShown() && _pauseLayoutReason && _pauseGUI && _pauseGUI->hasSelectableControlAt(x, y)) {
         return true;
     }
+    // The target menu's controls are drawn over the HUD's and take the
+    // pointer before them; the gaps between its columns do not.
+    if (_select.controlAt(x, y)) {
+        return false;
+    }
     return _gui && _gui->hasSelectableControlAt(x, y);
+}
+
+TargetMenuPart HUD::targetMenuPartAt(int x, int y) const {
+    if (_game.isMouseLooking() || holdsPointer(x, y)) {
+        return TargetMenuPart::None;
+    }
+    return _select.partAt(x, y);
 }
 
 void HUD::update(float dt) {
@@ -1074,9 +1112,6 @@ void HUD::update(float dt) {
     if (_capturePresentation) {
         _controls.LBL_CHAR1->setVisible(true);
         _controls.LBL_BACK1->setVisible(true);
-        _controls.PB_HEALTH->setVisible(true);
-        _controls.PB_HEALTH->setMaxValue(100);
-        _controls.PB_HEALTH->setCurValue(65);
         _controls.PB_VIT1->setVisible(true);
         _controls.PB_VIT1->setMaxValue(100);
         _controls.PB_VIT1->setCurValue(65);
@@ -1162,21 +1197,24 @@ std::optional<TransitionPortal> HUD::currentTransitionCandidate() const {
 
 void HUD::render() {
     _gui->render();
-    if (isPausePanelShown() && _pauseLayoutReason) {
-        _pauseGUI->render();
-    }
-
-    renderEffectStacks();
     renderMinimap();
-
 
     _barkBubble->render();
     if (_areaTransition && _areaTransition->isVisible()) {
         _areaTransition->render();
     }
+    // The target menu is drawn over the action bar, as it takes the pointer
+    // before it, and the floating text and the portraits' effects over the
+    // menu.
+    _actionBar.render();
     _select.render(_actionBar.isLeaderDown());
-    _actionBar.render(_gui->scale());
     _game.floatingText().render();
+    renderEffectStacks();
+    // The pause indicator is drawn over the rest, the target menu included,
+    // as it takes the pointer before them.
+    if (isPausePanelShown() && _pauseLayoutReason) {
+        _pauseGUI->render();
+    }
 }
 
 void HUD::renderModal() {

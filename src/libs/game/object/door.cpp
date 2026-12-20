@@ -77,7 +77,8 @@ static constexpr int kLinkedToWaypoint = 2;
 
 // The fields a door placed from its template takes from its area entry.
 static const std::vector<std::string> kEntryFields {
-    "TransitionDestin", "LinkedTo", "LinkedToFlags", "LinkedToModule", "Bearing", "X", "Y", "Z"};
+    "TransitionDestin", "LinkedTo", "LinkedToFlags", "LinkedToModule", "Bearing", "X", "Y", "Z",
+    "UseTweakColor", "TweakColor"};
 // The fields a TSL door also takes from its entry.
 static const std::vector<std::string> kEntryFieldsTSL {"Tag"};
 
@@ -85,8 +86,9 @@ static const std::vector<std::string> kEntryFieldsTSL {"Tag"};
 // what its entry gives: in TSL its tag when the entry has one, its transition's
 // destination name when the entry has one, its link, link flags and linked
 // module, its bearing and its position; a missing link or module reads as
-// none, and missing flags, bearing or position as 0. A saved door takes
-// everything from its record.
+// none, and missing flags, bearing or position as 0. It takes the entry's tint
+// colour, none when the entry has none, and its save keeps it. A saved door
+// takes everything from its record.
 void Door::deserialize(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
@@ -98,6 +100,9 @@ void Door::deserialize(
     }
     if (utd) {
         deserializeAll(*utd, SerializedIdentityContext::templateResource(templateRes));
+        // A door made from its template holds no more vitality than its
+        // maximum, whatever current vitality the template records.
+        _currentHitPoints = std::min(_currentHitPoints, _hitPoints);
         std::vector<std::string> entryFields {kEntryFields};
         if (_game.isTSL()) {
             entryFields.insert(entryFields.end(), kEntryFieldsTSL.begin(), kEntryFieldsTSL.end());
@@ -111,6 +116,8 @@ void Door::deserialize(
         if (_game.isTSL() && gff.readString(_tag, "Tag")) {
             boost::to_lower(_tag);
         }
+        _useTweakColor = static_cast<uint8_t>(gff.getUint("UseTweakColor", 0));
+        _tweakColor = gff.getUint("TweakColor", 0);
         placeAtEntryPoint(gff);
     } else {
         deserializeAll(gff, identityContext);
@@ -214,6 +221,8 @@ void Door::deserializeAll(
     }
     gff.readBool(_notBlastable, "NotBlastable");
     gff.readLocString(_transitionDestin, "TransitionDestin", _services.resource.strings);
+    gff.readByte(_useTweakColor, "UseTweakColor");
+    gff.readDword(_tweakColor, "TweakColor");
 
     // FIXME: deserialize EffectList, ActionList
 }
@@ -265,6 +274,9 @@ void Door::loadAppearance() {
 
     auto modelSceneNode = sceneGraph.newModel(model, ModelUsage::Door);
     modelSceneNode->setUser(*this);
+    if (_useTweakColor != 0) {
+        modelSceneNode->setIllumination(resource::Gff::colorFromUint32(_tweakColor));
+    }
     modelSceneNode->setAnimationEventListener(*this);
     // Under Force Sight a door is drawn see-through.
     modelSceneNode->setForceSightStyle(scene::ModelSceneNode::ForceSightStyle::Translucent);
@@ -421,7 +433,7 @@ bool Door::isSelectable() const {
 void Door::damage(
     int amount,
     const std::shared_ptr<Object> &damager) {
-    if (isDead() || _plot || _notBlastable) {
+    if (isDead() || _plot) {
         return;
     }
     if (amount <= 0) {
@@ -854,19 +866,17 @@ glm::vec3 Door::nearestActionPoint(const glm::vec3 &from, bool closed) const {
     float bestDistance2 = kNoPointDistance2;
     if (auto points = actionPoints(state)) {
         const auto &[first, second] = *points;
-        const float firstDistance2 = distance2(first);
-        const float secondDistance2 = distance2(second);
-        if (secondDistance2 > firstDistance2) {
-            if (walkable(first)) {
-                best = first;
-                bestDistance2 = firstDistance2;
-            } else if (walkable(second)) {
-                best = second;
-                bestDistance2 = secondDistance2;
-            }
-        } else if (walkable(second)) {
-            best = second;
-            bestDistance2 = secondDistance2;
+        // The nearer point over walkable ground, else the other one; the
+        // second point on a tie.
+        const bool firstNearer = distance2(second) > distance2(first);
+        const glm::vec3 &nearer = firstNearer ? first : second;
+        const glm::vec3 &farther = firstNearer ? second : first;
+        if (walkable(nearer)) {
+            best = nearer;
+            bestDistance2 = distance2(nearer);
+        } else if (walkable(farther)) {
+            best = farther;
+            bestDistance2 = distance2(farther);
         }
     }
     if (state != DoorState::Closed) {
@@ -1000,8 +1010,7 @@ bool canBashDoor(const Door &door) {
     return door.isLocked() &&
            door.isSelectable() &&
            !door.isDead() &&
-           !door.plotFlag() &&
-           !door.isNotBlastable();
+           !door.plotFlag();
 }
 
 graphics::AABB Door::collisionBounds() const {

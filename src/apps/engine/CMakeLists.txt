@@ -57,5 +57,10 @@ add_custom_command(TARGET engine POST_BUILD
         "$<TARGET_FILE_DIR:engine>/modern/materials.json"
     COMMENT "Copying modern/materials.json alongside engine"
 )
+# Releases ship this PDB as engine.pdb. It holds the function names a crash
+# report needs, without the full PDB's types and line tables.
+if(MSVC)
+    target_link_options(engine PRIVATE "$<$<CONFIG:RelWithDebInfo>:/PDBSTRIPPED:$<TARGET_FILE_DIR:engine>/engine.stripped.pdb>")
+endif()
 
 list(APPEND InstallTargets engine)

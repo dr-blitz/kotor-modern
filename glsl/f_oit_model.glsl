@@ -122,15 +122,19 @@ void main() {
         float attenuation = lightAttenuationQuadratic(uLights[i], lightDist);
         vec3 lightColor = uLights[i].color.rgb;
 #endif
+        lightColor *= lightScale(uLights[i], isFeatureEnabled(FEATURE_UNSCALEDLIGHTS));
         vec3 lightDir = lightPos / max(1e-4, lightDist);
         float diff = max(0.0, dot(normal, lightDir));
         if (uLights[i].ambientOnly) {
-            ambient += uLights[i].multiplier * attenuation * ambientColor * lightColor;
+            ambient += attenuation * ambientColor * lightColor;
         } else {
-            diffuse += uLights[i].multiplier * diff * attenuation * diffuseMatColor * lightColor;
+            diffuse += diff * attenuation * diffuseMatColor * lightColor;
         }
     }
     vec3 lighting = min(vec3(1.0), ambient + max(vec3(0.0), diffuse));
+    if (uIllumination.a > 0.0) {
+        lighting = max(vec3(0.0), lighting + 2.0 * uIllumination.rgb - 1.0);
+    }
 
     vec3 objectColor = lighting * modelColor * diffuseColor;
     if (uForceSight != 0 && isFeatureEnabled(FEATURE_FORCEGLOW)) {

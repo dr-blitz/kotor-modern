@@ -198,7 +198,7 @@ function Invoke-CheckpointBatch {
         '--auto-exposure', '1',
         '--taa', '1',
         '--fxaa', '0',
-        '--logch', '15',
+        '--logsev', 'info',
         '--commands-file', $cmdsPath
     )
 
@@ -223,7 +223,7 @@ function Invoke-CheckpointBatch {
 
     foreach ($entry in $captureEntries) {
         $area = $entry.Area
-        $loaded = $log -match ("(?m)Module '" + [regex]::Escape($area) + "' loaded successfully")
+        $loaded = $log -match ("(?m)Module '" + [regex]::Escape($area) + "' loaded (successfully|in \d+ ms)")
         Assert-Check $loaded "$Label module '$area' loaded successfully"
         $tga = Join-Path $shotsDir "$($entry.Tag).tga"
         $info = Get-TgaMeanChannel $tga
@@ -242,7 +242,7 @@ function Invoke-CheckpointBatch {
     }
 
     foreach ($area in $LoadOnlyAreas) {
-        $loaded = $log -match ("(?m)Module '" + [regex]::Escape($area) + "' loaded successfully")
+        $loaded = $log -match ("(?m)Module '" + [regex]::Escape($area) + "' loaded (successfully|in \d+ ms)")
         Assert-Check $loaded "$Label module '$area' loaded successfully (LoadOnly)"
         $results.Add([pscustomobject]@{
             Batch   = $Label

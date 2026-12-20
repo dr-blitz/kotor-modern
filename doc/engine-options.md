@@ -60,27 +60,24 @@ defaults below. `--help` (or `-h`) prints the options and exits without loading 
 | `guidialogtextscale` | Dialog text scale | `0.6` |
 | `guiborderscale` | GUI border scale | `1` |
 | `guilistscale` | GUI list-row scale | `0.5` |
+| `cursorscale` | Pointer scale, above `0` and at most `8` | `0.5` |
 | `guiaspect` | Interface fit policy: `fit`, `stretch` or `fill` | `fit` |
 | `guianchor` | Interface anchor: `center`, an edge or a corner | `center` |
 | `hudsafe` | Keep HUD elements inside the interface box | `0` |
 | `modernui` | Use the kotor-modern settings-panel theme | `1` |
 | `musicvol`, `voicevol`, `soundvol`, `movievol` | Volume levels in percent | `85` each |
-| `forcesoftware` | Force software audio | `0` |
+| `enveffects` | Enable environmental sound effects | `1` |
 | `voices2d` | Number of 2D voices; half are used for streams | `24` |
 | `voices3d` | Number of 3D voices | `16` |
 | `envstreaming` | Reverb for streamed 3D sounds | `1` |
 | `envnonstreaming` | Reverb for unstreamed 3D sounds | `1` |
-| `logsev` | Minimum log severity: `0` debug, `1` info, `2` warning, `3` error, `4` none | `1` |
-| `logch` | Channel bitmask for debug and info messages | `1` |
-
-Warnings and errors are logged regardless of `logch`. Channel bits are: `1` general, `2` resources,
-`4` verbose resources, `8` graphics, `16` audio, `32` GUI, `64` perception, `128` conversation,
-`256` combat, `512` script, `1024` verbose script and `2048` very verbose script.
+| `logsev` | Log levels, see below | `info` |
 
 ### Developer Mode
 
 Developer mode enables the warp button in the main menu, lets the V key toggle the first-person camera,
-and lets the `+` and `-` keys change game speed.
+and lets the `+` and `-` keys change game speed. OpenGL errors and warnings from the driver are logged,
+where it supports `KHR_debug`.
 
 ### Full-Resolution World and Stretch
 
@@ -89,3 +86,20 @@ high-density display at additional GPU cost. The GUI continues to use the availa
 
 In fullscreen, `stretch=0` preserves the render aspect ratio and centers the image, adding black bars where
 needed. `stretch=1` fills the window by stretching the image.
+
+### Log Levels
+
+`logsev` sets how much each log channel writes, as entries separated by commas:
+
+- A level on its own is the default for every channel, as in `logsev=debug`.
+- `channel=level` gives one channel a level of its own, as in `logsev=info,script=trace`.
+- A channel's level decides everything it writes, warnings and errors included, so `graphics=error` hides graphics warnings and `script=off` silences scripts.
+- A channel on its own logs from trace. A later entry wins, and names match whatever their case.
+
+Levels, from the most written to the least: `trace`, `debug`, `info`, `warn`, `error` and `off`. Without a level on its own, the default is `info`.
+
+Channels: `global`, `resources`, `graphics`, `audio`, `gui`, `perception`, `conversation`, `combat` and `script`. The script channel logs script runs and the engine actions they call at debug, and every instruction at trace.
+
+An entry the engine can't read is skipped, with a warning on the error stream and in the log saying why. That includes the numbers older configurations used for `logsev`. The `logch` channel mask is gone: a `logch` line in `reone.cfg` is ignored, and `--logch` on the command line is an unknown option.
+
+`logsev` can be given only once in `reone.cfg`, so list every channel in that one value. A `--logsev` on the command line replaces the one in `reone.cfg`; the two aren't merged. On the command line, quote a spec that has spaces in it, as in `--logsev "warn, script=debug"`, or the part after the space is lost.

@@ -264,7 +264,9 @@ void SaveLoad::addCharacterArrows() {
         return control.TAG == "BTN_UP";
     });
     if (up == layout.CONTROLS.end()) {
-        throw resource::ResourceNotFoundException("GUI control not found: BTN_UP");
+        // Without character arrows, list every character's saves.
+        _characterFilterAvailable = false;
+        return;
     }
     // The arrows are the map's, which step through its notes, turned to
     // point sideways and drawn in this screen's colours.
@@ -297,9 +299,14 @@ void SaveLoad::refresh() {
 
 // The saves name their characters. The list opens on the party's character
 // when a game is in progress, whether or not a save names it yet, and
-// otherwise on the character of the first save.
+// otherwise on the character of the first save. Without the character
+// arrows it opens on none, listing every save.
 void SaveLoad::refreshCharacters() {
     _characters.clear();
+    if (!_characterFilterAvailable) {
+        _character.reset();
+        return;
+    }
     for (const auto &save : _saves) {
         const auto &name = save.metadata.pcName;
         if (!name.empty() && std::find(_characters.begin(), _characters.end(), name) == _characters.end()) {
@@ -351,7 +358,7 @@ void SaveLoad::activateSelection() {
         showSaveName(static_cast<uint32_t>(selected), save->metadata.savegameName);
         break;
     case detail::SaveBrowserActivation::LoadExisting:
-        debug("SaveLoad: dispatching selected load slot " + std::to_string(selected));
+        debug(LogChannel::Global, "SaveLoad: dispatching selected load slot %d", selected);
         loadGame(static_cast<uint32_t>(selected));
         break;
     case detail::SaveBrowserActivation::None:

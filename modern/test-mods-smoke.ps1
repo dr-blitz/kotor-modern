@@ -135,7 +135,7 @@ try {
     $engArgs = @(
         '--game', $gameDir,
         '--headless', '1',
-        '--logch', '3',
+        '--logsev', 'info',
         '--modsdir', $modsDir,
         '--modsfile', $modsFile,
         '--commands-file', $cmdsFile

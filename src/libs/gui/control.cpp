@@ -303,11 +303,13 @@ void Control::renderScene(const glm::ivec2 &screenSize,
                           const glm::ivec2 &offset,
                           IRenderPass &pass) {
     std::optional<std::reference_wrapper<Texture>> output;
-    // The view is drawn at its size in the screen's pixels.
+    // The view is drawn at its size, or its scene's render size, in the
+    // screen's pixels.
     const glm::vec2 pixelScale = screenPixelScale(_graphicsSvc.context, screenSize);
+    const glm::ivec2 size = _sceneRenderSize.value_or(glm::ivec2 {_extent.width, _extent.height});
     const glm::ivec2 pixelSize {
-        static_cast<int>(std::lround(_extent.width * pixelScale.x)),
-        static_cast<int>(std::lround(_extent.height * pixelScale.y))};
+        static_cast<int>(std::lround(size.x * pixelScale.x)),
+        static_cast<int>(std::lround(size.y * pixelScale.y))};
     _graphicsSvc.context.withBlendMode(BlendMode::None, [this, &output, &pixelSize]() {
         output = _sceneGraphs.get(_sceneName).render(pixelSize);
     });
@@ -320,11 +322,18 @@ void Control::renderScene(const glm::ivec2 &screenSize,
             0.0f, 0.0f, 100.0f);
         globals.projectionInv = glm::inverse(globals.projection);
     });
+    // The picture holds its colours already multiplied by how much of the
+    // view they cover, where nothing opaque is drawn. It goes over what is
+    // behind the view as such: a translucent part covers only its share of
+    // it, and a glow adds its light.
     _graphicsSvc.context.withDepthTestMode(DepthTestMode::None, [this, &offset, &pass, &output]() {
         pass.drawImage(
             *output,
             {_extent.left + offset.x, _extent.top + offset.y},
-            {_extent.width, _extent.height});
+            {_extent.width, _extent.height},
+            glm::vec4(1.0f),
+            glm::mat3x4(1.0f),
+            ImageAlphaMode::Premultiplied);
     });
 }
 
@@ -444,6 +453,19 @@ void Control::renderBorder(const Border &border,
                            BorderRenderPart part,
                            bool pulsing,
                            const std::optional<glm::vec3> &color) {
+    const BorderBatches batches {borderBatches(border, offset, size, part, pulsing, color)};
+    drawImageBatch(batches.corners, pass);
+    drawImageBatch(batches.edges, pass);
+    drawImageBatch(batches.fill, pass);
+}
+
+Control::BorderBatches Control::borderBatches(const Border &border,
+                                              const glm::ivec2 &offset,
+                                              const glm::ivec2 &size,
+                                              BorderRenderPart part,
+                                              bool pulsing,
+                                              const std::optional<glm::vec3> &color) const {
+    BorderBatches batches;
     const glm::vec3 borderColor {color.value_or(getBorderColor())};
     const auto frameAlpha = pulsing || border.pulseFrame ? _gui.pulsingAlpha() : border.alpha;
     const auto fillAlpha = pulsing || border.pulseFill ? _gui.pulsingAlpha() : border.alpha;
@@ -459,16 +481,13 @@ void Control::renderBorder(const Border &border,
 
     // The frame is drawn first and the fill over it. A border that names no
     // corner art has no frame. A piece whose art is missing is a plain quad
-    // in the frame's colour.
+    // in the frame's colour. The pieces of one art, its corners, its edges
+    // or its fill's tiles, are drawn together.
     if (part != BorderRenderPart::Fill && border.hasCorner()) {
         const glm::vec4 frameColor {borderColor, frameAlpha};
-        auto drawPiece = [&](const std::shared_ptr<Texture> &art, const glm::ivec2 &position, const glm::ivec2 &pieceSize, const glm::mat3x4 &pieceUV) {
-            if (art) {
-                pass.drawImage(*art, position, pieceSize, frameColor, pieceUV);
-            } else {
-                pass.drawQuad(position, pieceSize, frameColor);
-            }
-        };
+        batches.corners.texture = border.corner.get();
+        batches.corners.color = frameColor;
+        auto &corners = batches.corners.quads;
 
         const int left {_extent.left + offset.x};
         const int top {_extent.top + offset.y};
@@ -478,12 +497,15 @@ void Control::renderBorder(const Border &border,
         // The corner art is drawn as the top left corner, and turned, or
         // mirrored, to the others.
         const bool mirrored {_gui.fillRules().mirroredCorners};
-        drawPiece(border.corner, {left, top}, {leftWidth, topHeight}, quarterTurnUV(0));
-        drawPiece(border.corner, {left, bottom}, {leftWidth, bottomHeight}, mirrored ? upsideDownUV() : quarterTurnUV(1));
-        drawPiece(border.corner, {right, bottom}, {rightWidth, bottomHeight}, quarterTurnUV(2));
-        drawPiece(border.corner, {right, top}, {rightWidth, topHeight}, mirrored ? leftToRightUV() : quarterTurnUV(3));
+        corners.push_back({{left, top}, {leftWidth, topHeight}, quarterTurnUV(0)});
+        corners.push_back({{left, bottom}, {leftWidth, bottomHeight}, mirrored ? upsideDownUV() : quarterTurnUV(1)});
+        corners.push_back({{right, bottom}, {rightWidth, bottomHeight}, quarterTurnUV(2)});
+        corners.push_back({{right, top}, {rightWidth, topHeight}, mirrored ? leftToRightUV() : quarterTurnUV(3)});
 
         if (border.hasEdge()) {
+            batches.edges.texture = border.edge.get();
+            batches.edges.color = frameColor;
+            auto &edges = batches.edges.quads;
             // Each edge is a run of segments, each the whole edge art turned to its
             // side, laid out along the room as tiles of the axis's step are.
             auto segments = [](int count, int room, int step, auto &&draw) {
@@ -497,18 +519,17 @@ void Control::renderBorder(const Border &border,
                 forEachTileCell(room, step, draw);
             };
             segments(layout.segments.x, area.width, layout.step, [&](int start, int length) {
-                drawPiece(border.edge, {left + leftWidth + start, top}, {length, topHeight}, quarterTurnUV(0));
-                drawPiece(border.edge, {left + leftWidth + start, bottom}, {length, bottomHeight}, quarterTurnUV(2));
+                edges.push_back({{left + leftWidth + start, top}, {length, topHeight}, quarterTurnUV(0)});
+                edges.push_back({{left + leftWidth + start, bottom}, {length, bottomHeight}, quarterTurnUV(2)});
             });
             segments(layout.segments.y, area.height, layout.step, [&](int start, int length) {
-                drawPiece(border.edge, {left, top + topHeight + start}, {leftWidth, length}, quarterTurnUV(1));
-                drawPiece(border.edge, {right, top + topHeight + start}, {rightWidth, length}, quarterTurnUV(3));
+                edges.push_back({{left, top + topHeight + start}, {leftWidth, length}, quarterTurnUV(1)});
+                edges.push_back({{right, top + topHeight + start}, {rightWidth, length}, quarterTurnUV(3)});
             });
         }
     }
 
     if (part != BorderRenderPart::Frame) {
-        const glm::vec4 fillColor {borderColor, fillAlpha};
         // The fill turns as authored; quarterTurnUV counts its turns
         // anticlockwise.
         if (border.fill) {
@@ -526,28 +547,30 @@ void Control::renderBorder(const Border &border,
                 break;
             }
         }
-        // A fill that cycles through frames shows the one the GUIs' clock is at.
-        const int frame {border.fill ? getCycleFrame(*border.fill, _gui.textureTime()) : 0};
-        // The whole fill is drawn in one blending.
-        const bool additive {border.fill && border.fill->features().blending == Texture::Blending::Additive};
-        _graphicsSvc.context.withBlendMode(additive ? BlendMode::Additive : BlendMode::Normal, [&]() {
-            forEachFillRect(border, size, [&](const Extent &rect) {
-                const glm::ivec2 position {_extent.left + rect.left + offset.x, _extent.top + rect.top + offset.y};
-                if (!border.fill) {
-                    pass.drawQuad(position, {rect.width, rect.height}, fillColor);
-                    return;
-                }
-                pass.drawImage(
-                    *border.fill,
-                    position,
-                    {rect.width, rect.height},
-                    fillColor,
-                    uv,
-                    _sharpenBorderFillAlpha ? ImageAlphaMode::Sharpen : ImageAlphaMode::Default,
-                    frame);
-            });
+        // A fill that cycles through frames shows the one the GUIs' clock is
+        // at. The fill's pieces take the blending their TXI asks for.
+        batches.fill.texture = border.fill.get();
+        batches.fill.color = glm::vec4(borderColor, fillAlpha);
+        batches.fill.sharpen = _sharpenBorderFillAlpha;
+        batches.fill.frame = border.fill ? getCycleFrame(*border.fill, _gui.textureTime()) : 0;
+        forEachFillRect(border, size, [&](const Extent &rect) {
+            const glm::ivec2 position {_extent.left + rect.left + offset.x, _extent.top + rect.top + offset.y};
+            batches.fill.quads.push_back(ImageQuad {position, {rect.width, rect.height}, uv});
         });
     }
+    return batches;
+}
+
+void Control::drawImageBatch(const ImageBatch &batch, IRenderPass &pass) {
+    if (batch.quads.empty()) {
+        return;
+    }
+    pass.drawImages(
+        batch.texture,
+        batch.quads,
+        batch.color,
+        batch.sharpen ? ImageAlphaMode::Sharpen : ImageAlphaMode::Default,
+        batch.frame);
 }
 
 Control::FrameLayout Control::frameLayout(const Border &border, const glm::ivec2 &size) const {
@@ -1016,6 +1039,13 @@ void Control::setHilightFill(std::string resRef) {
 void Control::setHilightFill(std::shared_ptr<Texture> texture) {
     _hilightFillResRef.clear();
     giveFill(_hilight, std::move(texture), false);
+}
+
+void Control::setHilightFillStyle(Border::FillStyle style) {
+    if (!_hilight) {
+        _hilight = std::make_shared<Border>();
+    }
+    _hilight->fillStyle = style;
 }
 
 void Control::setHilightFillTransform(Border::FillTransform transform) {

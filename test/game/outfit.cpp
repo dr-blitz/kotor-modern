@@ -116,17 +116,6 @@ TEST(Outfit, broken_json_loads_as_none) {
     std::filesystem::remove_all(dir);
 }
 
-// outfit.cpp logs through Logger::append. The real logger lives in the system
-// library; this target only needs the calls to link.
-namespace reone {
-
-Logger Logger::instance;
-Logger::Logger() = default;
-void Logger::deinit() {}
-void Logger::append(std::string, LogChannel, LogSeverity) {}
-
-} // namespace reone
-
 TEST(Outfit, outfit_equality_covers_every_field) {
     const OutfitOverride base = bodyLook("g_a_class4001", 2, 5);
     EXPECT_EQ(base, bodyLook("g_a_class4001", 2, 5));

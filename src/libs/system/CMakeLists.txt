@@ -29,16 +29,20 @@ set(SYSTEM_HEADERS
     ${SYSTEM_INCLUDE_DIR}/di/services.h
     ${SYSTEM_INCLUDE_DIR}/exception/endofstream.h
     ${SYSTEM_INCLUDE_DIR}/exception/filenotfound.h
+    ${SYSTEM_INCLUDE_DIR}/exception/fileread.h
     ${SYSTEM_INCLUDE_DIR}/exception/notimplemented.h
     ${SYSTEM_INCLUDE_DIR}/exception/validation.h
     ${SYSTEM_INCLUDE_DIR}/fileutil.h
     ${SYSTEM_INCLUDE_DIR}/hexutil.h
     ${SYSTEM_INCLUDE_DIR}/logger.h
+    ${SYSTEM_INCLUDE_DIR}/lognames.h
+    ${SYSTEM_INCLUDE_DIR}/logspec.h
     ${SYSTEM_INCLUDE_DIR}/logutil.h
     ${SYSTEM_INCLUDE_DIR}/randomutil.h
     ${SYSTEM_INCLUDE_DIR}/smallset.h
     ${SYSTEM_INCLUDE_DIR}/smallvector.h
     ${SYSTEM_INCLUDE_DIR}/stream/fileinput.h
+    ${SYSTEM_INCLUDE_DIR}/stream/filereader.h
     ${SYSTEM_INCLUDE_DIR}/stream/fileoutput.h
     ${SYSTEM_INCLUDE_DIR}/stream/input.h
     ${SYSTEM_INCLUDE_DIR}/stream/memoryinput.h
@@ -67,7 +71,10 @@ set(SYSTEM_SOURCES
     ${SYSTEM_SOURCE_DIR}/fileutil.cpp
     ${SYSTEM_SOURCE_DIR}/hexutil.cpp
     ${SYSTEM_SOURCE_DIR}/logger.cpp
+    ${SYSTEM_SOURCE_DIR}/lognames.cpp
+    ${SYSTEM_SOURCE_DIR}/logspec.cpp
     ${SYSTEM_SOURCE_DIR}/randomutil.cpp
+    ${SYSTEM_SOURCE_DIR}/stream/filereader.cpp
     ${SYSTEM_SOURCE_DIR}/stream/memoryinput.cpp
     ${SYSTEM_SOURCE_DIR}/stringutil.cpp
     ${SYSTEM_SOURCE_DIR}/textbuffer.cpp

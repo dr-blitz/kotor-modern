@@ -59,6 +59,8 @@ struct UniformsFeatureFlags {
     static constexpr int skintone = 1 << 18;
     static constexpr int relief = 1 << 19;
     static constexpr int modernhdr = 1 << 20;
+    static constexpr int punchthrough = 1 << 21;
+    static constexpr int unscaledlights = 1 << 22;
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -68,6 +70,8 @@ struct alignas(16) GlobalUniformsLight {
     float radius {1.0f};
     int ambientOnly {0};
     int dynamicType {0};
+    /** How far the light has faded in, 0 to 1; the multiplier includes it. */
+    float fade {1.0f};
 };
 
 struct GlobalUniforms {
@@ -135,6 +139,7 @@ struct LocalUniforms {
     glm::vec4 diffuseColor;
     glm::vec4 selfIllumColor;
     glm::vec4 forceSightColor;
+    glm::vec4 illumination; /**< rgb an object's illumination colour, a 1 when it is on */
     int featureMask;
     int bumpMapFrame;
     float bumpMapScale;
@@ -158,6 +163,7 @@ struct LocalUniforms {
         diffuseColor = glm::vec4(1.0f);
         selfIllumColor = glm::vec4(0.0f);
         forceSightColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        illumination = glm::vec4(0.0f);
         featureMask = 0;
         bumpMapFrame = 0;
         bumpMapScale = 1.0f;
@@ -257,14 +263,19 @@ public:
     virtual void setBones(const std::function<void(BoneUniforms &)> &block) = 0;
     /**
      * Uploads the positions of a dangly mesh's vertices, up to
-     * kMaxDanglyVertices of them. The rest of the block keeps whatever an
-     * earlier mesh left there, which the shader does not read.
+     * kMaxDanglyVertices of them. The rest of the block is left unwritten;
+     * the shader does not read it.
      */
     virtual void setDangly(const std::vector<glm::vec4> &positions) = 0;
     virtual void setParticles(const std::function<void(ParticleUniforms &)> &block) = 0;
     virtual void setGrass(const std::function<void(GrassUniforms &)> &block) = 0;
     virtual void setWalkmesh(const std::function<void(WalkmeshUniforms &)> &block) = 0;
-    virtual void setText(const std::function<void(TextUniforms &)> &block) = 0;
+    /**
+     * Uploads the first \p count characters of a line of text, up to
+     * kMaxTextChars. The rest of the block is left unwritten; the shader does
+     * not read it.
+     */
+    virtual void setText(const std::function<void(TextUniforms &)> &block, int count) = 0;
     virtual void setScreenEffect(const std::function<void(ScreenEffectUniforms &)> &block) = 0;
 };
 
@@ -286,7 +297,7 @@ public:
     void setParticles(const std::function<void(ParticleUniforms &)> &block) override;
     void setGrass(const std::function<void(GrassUniforms &)> &block) override;
     void setWalkmesh(const std::function<void(WalkmeshUniforms &)> &block) override;
-    void setText(const std::function<void(TextUniforms &)> &block) override;
+    void setText(const std::function<void(TextUniforms &)> &block, int count) override;
     void setScreenEffect(const std::function<void(ScreenEffectUniforms &)> &block) override;
 
 private:

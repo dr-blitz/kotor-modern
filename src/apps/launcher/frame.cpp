@@ -18,6 +18,8 @@
 #include "frame.h"
 
 #include "reone/graphics/types.h"
+#include "reone/system/lognames.h"
+#include "reone/system/logspec.h"
 
 using namespace boost::program_options;
 
@@ -27,6 +29,40 @@ namespace reone {
 
 static const char kIconName[] = "reone";
 static const char kConfigFilename[] = "reone.cfg";
+static const char kTslWorkshopFolder[] = "workshop/content/208580";
+
+// A Steam library keeps a game in steamapps/common/<game> and the items
+// subscribed for it in steamapps/workshop/content/<app>/<item>. The items come
+// back in order of their number.
+static std::vector<std::filesystem::path> steamWorkshopItems(const std::filesystem::path &gameDir) {
+    std::vector<std::pair<unsigned long long, std::filesystem::path>> items;
+    auto folder = gameDir.parent_path().parent_path() / kTslWorkshopFolder;
+    std::error_code error;
+    for (const auto &entry : std::filesystem::directory_iterator(folder, error)) {
+        auto name = entry.path().filename().string();
+        if (!entry.is_directory() || name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char ch) { return std::isdigit(ch); })) {
+            continue;
+        }
+        items.emplace_back(std::stoull(name), entry.path());
+    }
+    std::sort(items.begin(), items.end());
+    std::vector<std::filesystem::path> result;
+    for (auto &item : items) {
+        result.push_back(std::move(item.second));
+    }
+    return result;
+}
+
+// A log level as the launcher's lists show it, such as "Debug".
+static wxString levelLabel(LogSeverity severity) {
+    return wxString(logSeverityName(severity)).Capitalize();
+}
+
+// Where a log level sits in the launcher's lists, which follow logSeverities.
+static int levelIndex(LogSeverity severity) {
+    auto severities = logSeverities();
+    return static_cast<int>(std::find(severities.begin(), severities.end(), severity) - severities.begin());
+}
 
 LauncherFrame::LauncherFrame() :
     wxFrame(nullptr, wxID_ANY, "reone", wxDefaultPosition, wxDefaultSize, wxDEFAULT_FRAME_STYLE & ~(wxRESIZE_BORDER | wxMAXIMIZE_BOX | wxMINIMIZE_BOX)) {
@@ -44,9 +80,16 @@ LauncherFrame::LauncherFrame() :
     _textCtrlGameDir = new wxTextCtrl(this, WindowID::gameDir, _config.gameDir, wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
     _textCtrlGameDir->Bind(wxEVT_LEFT_DOWN, &LauncherFrame::OnGameDirLeftDown, this, WindowID::gameDir);
 
+    auto labelRoots = new wxStaticText(this, wxID_ANY, "Further TSL Content Folders (one per line, a later one wins)", wxDefaultPosition, wxDefaultSize);
+
+    _textCtrlRoots = new wxTextCtrl(this, wxID_ANY, boost::join(_config.roots, "\n"), wxDefaultPosition, wxSize(-1, 60), wxTE_MULTILINE | wxTE_DONTWRAP);
+
     auto gameSizer = new wxBoxSizer(wxVERTICAL);
     gameSizer->Add(labelGameDir, wxSizerFlags(0).Expand());
     gameSizer->Add(_textCtrlGameDir, wxSizerFlags(0).Expand());
+    gameSizer->Add(labelRoots, wxSizerFlags(0).Expand().Border(wxTOP, 3));
+    gameSizer->Add(_textCtrlRoots, wxSizerFlags(0).Expand());
+    gameSizer->Add(new wxButton(this, WindowID::findWorkshop, "Add Steam Workshop Items"), wxSizerFlags(0).Border(wxTOP, 3));
 
     _checkBoxDev = new wxCheckBox(this, wxID_ANY, "Developer Mode", wxDefaultPosition, wxDefaultSize);
     _checkBoxDev->SetValue(_config.devMode);
@@ -296,50 +339,45 @@ LauncherFrame::LauncherFrame() :
 
     // Logging
 
+    // Entries the engine would skip, old numbers included, are left out here
+    // and so are gone once the configuration is saved.
+    auto logSpec = parseLogSpec(_config.logsev).spec;
+
     wxArrayString logSeverityChoices;
-    logSeverityChoices.Add("Debug");
-    logSeverityChoices.Add("Info");
-    logSeverityChoices.Add("Warning");
-    logSeverityChoices.Add("Error");
-    logSeverityChoices.Add("None");
+    for (auto severity : logSeverities()) {
+        logSeverityChoices.Add(levelLabel(severity));
+    }
 
-    auto labelLogSeverity = new wxStaticText(this, wxID_ANY, "Minimum Severity", wxDefaultPosition, wxDefaultSize);
+    auto labelLogSeverity = new wxStaticText(this, wxID_ANY, "Level", wxDefaultPosition, wxDefaultSize);
     _choiceLogSeverity = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, logSeverityChoices);
-    _choiceLogSeverity->SetSelection(_config.logsev);
+    _choiceLogSeverity->SetSelection(levelIndex(logSpec.defaultSeverity));
 
+    // A channel's first choice follows the level above.
     wxArrayString logChannelChoices;
-    logChannelChoices.Add("Resources");
-    logChannelChoices.Add("Resources (verbose)");
-    logChannelChoices.Add("Graphics");
-    logChannelChoices.Add("Audio");
-    logChannelChoices.Add("GUI");
-    logChannelChoices.Add("Perception");
-    logChannelChoices.Add("Conversation");
-    logChannelChoices.Add("Combat");
-    logChannelChoices.Add("Script");
-    logChannelChoices.Add("Script (verbose)");
-    logChannelChoices.Add("Script (very verbose)");
+    logChannelChoices.Add("Default");
+    for (const auto &label : logSeverityChoices) {
+        logChannelChoices.Add(label);
+    }
 
     auto labelLogChannels = new wxStaticText(this, wxID_ANY, "Channels", wxDefaultPosition, wxDefaultSize);
-
-    _checkListBoxLogChannels = new wxCheckListBox(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, logChannelChoices);
-    _checkListBoxLogChannels->Check(0, _config.logch & static_cast<int>(LogChannel::Resources));
-    _checkListBoxLogChannels->Check(1, _config.logch & static_cast<int>(LogChannel::Resources2));
-    _checkListBoxLogChannels->Check(2, _config.logch & static_cast<int>(LogChannel::Graphics));
-    _checkListBoxLogChannels->Check(3, _config.logch & static_cast<int>(LogChannel::Audio));
-    _checkListBoxLogChannels->Check(4, _config.logch & static_cast<int>(LogChannel::GUI));
-    _checkListBoxLogChannels->Check(5, _config.logch & static_cast<int>(LogChannel::Perception));
-    _checkListBoxLogChannels->Check(6, _config.logch & static_cast<int>(LogChannel::Conversation));
-    _checkListBoxLogChannels->Check(7, _config.logch & static_cast<int>(LogChannel::Combat));
-    _checkListBoxLogChannels->Check(8, _config.logch & static_cast<int>(LogChannel::Script));
-    _checkListBoxLogChannels->Check(9, _config.logch & static_cast<int>(LogChannel::Script2));
-    _checkListBoxLogChannels->Check(10, _config.logch & static_cast<int>(LogChannel::Script3));
+    // Two columns, a channel's name and its dropdown, with gaps as wide as the
+    // borders around the window's other controls.
+    auto logChannelsSizer = new wxFlexGridSizer(2, wxSize(3, 3));
+    logChannelsSizer->AddGrowableCol(1);
+    for (auto channel : logChannels()) {
+        auto choice = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, logChannelChoices);
+        auto own = logSpec.channelSeverities.find(channel);
+        choice->SetSelection(own != logSpec.channelSeverities.end() ? levelIndex(own->second) + 1 : 0);
+        logChannelsSizer->Add(new wxStaticText(this, wxID_ANY, logChannelName(channel)), wxSizerFlags(0).CenterVertical());
+        logChannelsSizer->Add(choice, wxSizerFlags(1).Expand());
+        _choiceLogChannels.emplace_back(channel, choice);
+    }
 
     auto loggingSizer = new wxStaticBoxSizer(wxVERTICAL, this, "Logging");
     loggingSizer->Add(labelLogSeverity, wxSizerFlags(0).Expand());
     loggingSizer->Add(_choiceLogSeverity, wxSizerFlags(0).Expand());
     loggingSizer->Add(labelLogChannels, wxSizerFlags(0).Expand());
-    loggingSizer->Add(_checkListBoxLogChannels, wxSizerFlags(0).Expand());
+    loggingSizer->Add(logChannelsSizer, wxSizerFlags(0).Expand());
 
     // END Logging
 
@@ -361,12 +399,14 @@ LauncherFrame::LauncherFrame() :
 
     Bind(wxEVT_BUTTON, &LauncherFrame::OnLaunch, this, WindowID::launch);
     Bind(wxEVT_BUTTON, &LauncherFrame::OnSaveConfig, this, WindowID::saveConfig);
+    Bind(wxEVT_BUTTON, &LauncherFrame::OnFindWorkshop, this, WindowID::findWorkshop);
 }
 
 void LauncherFrame::LoadConfiguration() {
     options_description options;
     options.add_options()                                                 //
         ("game", value<std::string>()->default_value(_config.gameDir))    //
+        ("root", value<std::vector<std::string>>())                       //
         ("dev", value<bool>()->default_value(_config.devMode))            //
         ("wheelzoom", value<bool>()->default_value(_config.wheelZoom))    //
         ("width", value<int>()->default_value(_config.width))             //
@@ -390,8 +430,7 @@ void LauncherFrame::LoadConfiguration() {
         ("voicevol", value<int>()->default_value(_config.voicevol))       //
         ("soundvol", value<int>()->default_value(_config.soundvol))       //
         ("movievol", value<int>()->default_value(_config.movievol))       //
-        ("logsev", value<int>()->default_value(_config.logsev))           //
-        ("logch", value<int>()->default_value(_config.logch));
+        ("logsev", value<std::string>()->default_value(_config.logsev));
 
     variables_map vars;
     if (!std::filesystem::exists(kConfigFilename)) {
@@ -402,6 +441,9 @@ void LauncherFrame::LoadConfiguration() {
     notify(vars);
 
     _config.gameDir = vars["game"].as<std::string>();
+    if (vars.count("root") > 0) {
+        _config.roots = vars["root"].as<std::vector<std::string>>();
+    }
     _config.devMode = vars["dev"].as<bool>();
     _config.wheelZoom = vars["wheelzoom"].as<bool>();
     _config.width = vars["width"].as<int>();
@@ -425,8 +467,7 @@ void LauncherFrame::LoadConfiguration() {
     _config.voicevol = vars["voicevol"].as<int>();
     _config.soundvol = vars["soundvol"].as<int>();
     _config.movievol = vars["movievol"].as<int>();
-    _config.logsev = vars["logsev"].as<int>();
-    _config.logch = vars["logch"].as<int>();
+    _config.logsev = vars["logsev"].as<std::string>();
 }
 
 void LauncherFrame::OnLaunch(wxCommandEvent &event) {
@@ -445,6 +486,7 @@ void LauncherFrame::OnLaunch(wxCommandEvent &event) {
 void LauncherFrame::SaveConfiguration() {
     static std::set<std::string> recognized {
         "game=",
+        "root=",
         "dev=",
         "wheelzoom=",
         "width=",
@@ -469,52 +511,25 @@ void LauncherFrame::SaveConfiguration() {
         "soundvol=",
         "movievol=",
         "logsev=",
+        // Older configurations have a logch line, dropped on save.
         "logch="};
 
     std::string resolution(_choiceResolution->GetStringSelection());
     std::vector<std::string> tokens;
     boost::split(tokens, resolution, boost::is_any_of("x"), boost::token_compress_on);
 
-    int logch = static_cast<int>(LogChannel::Global);
-    if (_checkListBoxLogChannels->IsChecked(0)) {
-        logch |= static_cast<int>(LogChannel::Resources);
-    }
-    if (_checkListBoxLogChannels->IsChecked(1)) {
-        logch |= static_cast<int>(LogChannel::Resources2);
-    }
-    if (_checkListBoxLogChannels->IsChecked(2)) {
-        logch |= static_cast<int>(LogChannel::Graphics);
-    }
-    if (_checkListBoxLogChannels->IsChecked(3)) {
-        logch |= static_cast<int>(LogChannel::Audio);
-    }
-    if (_checkListBoxLogChannels->IsChecked(4)) {
-        logch |= static_cast<int>(LogChannel::GUI);
-    }
-    if (_checkListBoxLogChannels->IsChecked(5)) {
-        logch |= static_cast<int>(LogChannel::Perception);
-    }
-    if (_checkListBoxLogChannels->IsChecked(6)) {
-        logch |= static_cast<int>(LogChannel::Conversation);
-    }
-    if (_checkListBoxLogChannels->IsChecked(7)) {
-        logch |= static_cast<int>(LogChannel::Combat);
-    }
-    if (_checkListBoxLogChannels->IsChecked(8)) {
-        logch |= static_cast<int>(LogChannel::Script);
-    }
-    if (_checkListBoxLogChannels->IsChecked(9)) {
-        logch |= static_cast<int>(LogChannel::Script2);
-    }
-    if (_checkListBoxLogChannels->IsChecked(10)) {
-        logch |= static_cast<int>(LogChannel::Script3);
-    }
-
     int winScaleSel = _choiceWinScale->GetSelection();
     auto winScaleSelStr = _choiceWinScale->GetString(winScaleSel).Mid(0, 3);
     int winScale = atoi(winScaleSelStr.c_str());
 
     _config.gameDir = _textCtrlGameDir->GetValue();
+    _config.roots.clear();
+    for (int i = 0; i < _textCtrlRoots->GetNumberOfLines(); ++i) {
+        auto root = boost::trim_copy(std::string(_textCtrlRoots->GetLineText(i)));
+        if (!root.empty()) {
+            _config.roots.push_back(std::move(root));
+        }
+    }
     _config.devMode = _checkBoxDev->IsChecked();
     _config.wheelZoom = _checkBoxWheelZoom->IsChecked();
     _config.width = stoi(tokens[0]);
@@ -538,8 +553,14 @@ void LauncherFrame::SaveConfiguration() {
     _config.voicevol = _sliderVolumeVoice->GetValue();
     _config.soundvol = _sliderVolumeSound->GetValue();
     _config.movievol = _sliderVolumeMovie->GetValue();
-    _config.logsev = _choiceLogSeverity->GetSelection();
-    _config.logch = logch;
+    LogSpec logSpec;
+    logSpec.defaultSeverity = logSeverities().at(static_cast<size_t>(_choiceLogSeverity->GetSelection()));
+    for (const auto &[channel, choice] : _choiceLogChannels) {
+        if (choice->GetSelection() > 0) {
+            logSpec.channelSeverities.emplace(channel, logSeverities().at(static_cast<size_t>(choice->GetSelection() - 1)));
+        }
+    }
+    _config.logsev = formatLogSpec(logSpec);
 
     std::vector<std::string> lines;
 
@@ -559,6 +580,9 @@ void LauncherFrame::SaveConfiguration() {
 
     std::ofstream config(kConfigFilename);
     config << "game=" << _config.gameDir << std::endl;
+    for (auto &root : _config.roots) {
+        config << "root=" << root << std::endl;
+    }
     config << "dev=" << (_config.devMode ? 1 : 0) << std::endl;
     config << "wheelzoom=" << (_config.wheelZoom ? 1 : 0) << std::endl;
     config << "width=" << _config.width << std::endl;
@@ -583,7 +607,6 @@ void LauncherFrame::SaveConfiguration() {
     config << "soundvol=" << _config.soundvol << std::endl;
     config << "movievol=" << _config.movievol << std::endl;
     config << "logsev=" << _config.logsev << std::endl;
-    config << "logch=" << _config.logch << std::endl;
     for (auto &line : lines) {
         config << line << std::endl;
     }
@@ -598,6 +621,25 @@ void LauncherFrame::OnGameDirLeftDown(wxMouseEvent &event) {
     if (dlg.ShowModal() == wxID_OK) {
         _textCtrlGameDir->SetValue(dlg.GetPath());
     }
+}
+
+void LauncherFrame::OnFindWorkshop(wxCommandEvent &event) {
+    auto items = steamWorkshopItems(std::filesystem::path(std::string(_textCtrlGameDir->GetValue())));
+    if (items.empty()) {
+        wxMessageBox("No Steam Workshop items were found beside the game directory.", "reone");
+        return;
+    }
+    auto text = std::string(_textCtrlRoots->GetValue());
+    for (const auto &item : items) {
+        if (text.find(item.string()) != std::string::npos) {
+            continue;
+        }
+        if (!text.empty() && text.back() != '\n') {
+            text += '\n';
+        }
+        text += item.string();
+    }
+    _textCtrlRoots->SetValue(text);
 }
 
 } // namespace reone

@@ -9,12 +9,20 @@
 
 #include <chrono>
 #include <fstream>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "../fixtures/audio.h"
+#include "../fixtures/engine.h"
+#include "../fixtures/game.h"
+
+#include "reone/game/game.h"
 #include "reone/game/menupresentation.h"
 
 using namespace reone;
 using namespace reone::game;
+
+using testing::_;
 
 namespace {
 
@@ -57,7 +65,7 @@ TEST(OptionsConfiguration, every_options_page_round_trips_without_losing_another
     sound.voiceVolume = 22;
     sound.soundVolume = 33;
     sound.movieVolume = 44;
-    sound.forceSoftware = true;
+    sound.environmentalEffects = false;
     saveSoundOptions(configuration.path, sound);
 
     graphics::GraphicsOptions graphics;
@@ -107,7 +115,7 @@ TEST(OptionsConfiguration, every_options_page_round_trips_without_losing_another
     EXPECT_NE(std::string::npos, content.find("[Unrelated]"));
     EXPECT_NE(std::string::npos, content.find("value=42"));
     for (const auto &line : {
-             "musicvol=11", "voicevol=22", "soundvol=33", "movievol=44", "forcesoftware=1",
+             "musicvol=11", "voicevol=22", "soundvol=33", "movievol=44", "enveffects=0",
              "shadows=0", "softshadows=0", "grass=0", "particles=0", "fxaa=0", "taa=0", "vsync=0",
              "bloom=1", "bloom_threshold=1.2", "bloom_intensity=0.4", "render_scale=1.5", "auto_exposure=0",
              "width=1920", "height=1080", "refresh=75", "texquality=2", "anisofilter=4", "guiscale=0.75"}) {
@@ -137,4 +145,21 @@ TEST(OptionsConfiguration, the_game_completed_record_round_trips_without_losing_
 
     EXPECT_EQ(3, loadGameCompleted(configuration.path, 1));
     EXPECT_NE(std::string::npos, configuration.read().find("Difficulty Level=2"));
+}
+
+TEST(EnvironmentalEffectsOption, the_choice_is_kept_and_reaches_the_mixer) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto &mixer = static_cast<audio::MockAudioMixer &>(engine.services().audio.mixer);
+    // The engine's mock outlives the test, so it keeps the calls through a
+    // shared list and takes any later ones too.
+    auto calls = std::make_shared<std::vector<bool>>();
+    EXPECT_CALL(mixer, setEffectsOn(_)).WillRepeatedly([calls](bool on) { calls->push_back(on); });
+
+    game.setEnvironmentalEffects(false);
+    EXPECT_FALSE(game.options().audio.environmentalEffects);
+    game.setEnvironmentalEffects(true);
+    EXPECT_TRUE(game.options().audio.environmentalEffects);
+    EXPECT_EQ(*calls, (std::vector<bool> {false, true}));
 }

@@ -17,6 +17,11 @@
 
 #include "reone/graphics/format/txireader.h"
 
+#include <algorithm>
+#include <climits>
+#include <cstdlib>
+#include <stdexcept>
+
 #include "reone/system/logutil.h"
 #include "reone/system/stream/input.h"
 #include "reone/system/textreader.h"
@@ -32,12 +37,18 @@ void TxiReader::load(IInputStream &in) {
             break;
         }
         auto trimmed = boost::trim_copy(*line);
+        // A blank line is neither a key nor a coordinate.
         if (trimmed.empty()) {
             continue;
         }
         std::vector<std::string> tokens;
         boost::split(tokens, trimmed, boost::is_space(), boost::token_compress_on);
-        processLine(tokens);
+        // A line whose number does not read is passed over.
+        try {
+            processLine(tokens);
+        } catch (const std::logic_error &) {
+            warn("TXI: unreadable line: " + trimmed);
+        }
     }
 }
 
@@ -55,115 +66,122 @@ static Texture::ProcedureType parseProcedureType(const std::string &str) {
     return result;
 }
 
-static bool beginCoordBlock(int count, int &targetCount, std::vector<glm::vec3> &coords) {
-    constexpr int kMaxCoordCount = 65536;
-    if (count <= 0) {
-        return false;
-    }
-    if (count > kMaxCoordCount) {
-        warn("TXI: excessive coord count: " + std::to_string(count));
-        return false;
-    }
-    coords.reserve(static_cast<size_t>(count));
-    targetCount = count;
-    return true;
-}
-
-static bool parseCoordLine(const std::vector<std::string> &tokens,
-                           std::vector<glm::vec3> &coords,
-                           int expectedCount) {
-    if (tokens.size() < 3) {
-        warn("TXI: malformed coordinate line");
-        return false;
-    }
-    try {
-        coords.emplace_back(
-            std::stod(tokens[0]),
-            std::stod(tokens[1]),
-            std::stod(tokens[2]));
-    } catch (const std::exception &e) {
-        warn(std::string("TXI: invalid coordinate value: ") + e.what());
-        return false;
-    }
-    return coords.size() < static_cast<size_t>(expectedCount);
-}
-
 void TxiReader::processLine(const std::vector<std::string> &tokens) {
+    std::string key;
+
     switch (_state) {
-    case State::None: {
-        if (tokens.empty()) {
-            return;
+    case State::None:
+        key = boost::to_lower_copy(tokens[0]);
+        if (key == "upperleftcoords") {
+            beginCoords(State::UpperLeftCoords, tokens);
+            break;
         }
-        auto key = boost::to_lower_copy(tokens[0]);
-        using KeyHandler = void (*)(TxiReader &, const std::string &);
-        static const std::unordered_map<std::string, KeyHandler> kHandlers {
-            {"blending", [](TxiReader &self, const std::string &val) { self._features.blending = self.parseBlending(val); }},
-            {"wateralpha", [](TxiReader &self, const std::string &val) { self._features.waterAlpha = std::stof(val); }},
-            {"cube", [](TxiReader &self, const std::string &val) { self._features.cube = std::stoi(val) != 0; }},
-            {"envmaptexture", [](TxiReader &self, const std::string &val) { self._features.envmapTexture = val; }},
-            {"bumpyshinytexture", [](TxiReader &self, const std::string &val) { self._features.bumpyShinyTexture = val; }},
-            {"bumpmaptexture", [](TxiReader &self, const std::string &val) { self._features.bumpmapTexture = val; }},
-            {"bumpmapscaling", [](TxiReader &self, const std::string &val) { self._features.bumpMapScaling = std::stof(val); }},
-            {"numchars", [](TxiReader &self, const std::string &val) { self._features.numChars = std::stoi(val); }},
-            {"fontheight", [](TxiReader &self, const std::string &val) { self._features.fontHeight = std::stof(val); }},
-            {"spacingr", [](TxiReader &self, const std::string &val) { self._features.spacingR = std::stof(val); }},
-            {"spacingb", [](TxiReader &self, const std::string &val) { self._features.spacingB = std::stof(val); }},
-            {"upperleftcoords", [](TxiReader &self, const std::string &val) {
-                if (beginCoordBlock(std::stoi(val), self._upperLeftCoordCount, self._features.upperLeftCoords)) {
-                    self._state = State::UpperLeftCoords;
-                }
-            }},
-            {"lowerrightcoords", [](TxiReader &self, const std::string &val) {
-                if (beginCoordBlock(std::stoi(val), self._lowerRightCoordCount, self._features.lowerRightCoords)) {
-                    self._state = State::LowerRightCoords;
-                }
-            }},
-            {"proceduretype", [](TxiReader &self, const std::string &val) { self._features.procedureType = parseProcedureType(val); }},
-            {"numx", [](TxiReader &self, const std::string &val) { self._features.numX = std::stoi(val); }},
-            {"numy", [](TxiReader &self, const std::string &val) { self._features.numY = std::stoi(val); }},
-            {"fps", [](TxiReader &self, const std::string &val) { self._features.fps = std::stoi(val); }},
-            {"decal", [](TxiReader &self, const std::string &val) { self._features.decal = std::stoi(val) != 0; }},
-        };
-        auto it = kHandlers.find(key);
-        if (it == kHandlers.end()) {
-            return;
+        if (key == "lowerrightcoords") {
+            beginCoords(State::LowerRightCoords, tokens);
+            break;
         }
+        // Every other key takes a value.
         if (tokens.size() < 2) {
             warn("TXI: missing value for '" + key + "'");
-            return;
+            break;
         }
-        try {
-            it->second(*this, tokens[1]);
-        } catch (const std::exception &e) {
-            warn("TXI: invalid value '" + tokens[1] + "' for '" + key + "': " + e.what());
+        if (key == "blending") {
+            _features.blending = parseBlending(tokens[1]);
+        } else if (key == "wateralpha") {
+            _features.waterAlpha = stof(tokens[1]);
+        } else if (key == "cube") {
+            _features.cube = stoi(tokens[1]) != 0;
+        } else if (key == "envmaptexture") {
+            _features.envmapTexture = tokens[1];
+        } else if (key == "bumpyshinytexture") {
+            _features.bumpyShinyTexture = tokens[1];
+        } else if (key == "bumpmaptexture") {
+            _features.bumpmapTexture = tokens[1];
+        } else if (key == "bumpmapscaling") {
+            _features.bumpMapScaling = stof(tokens[1]);
+        } else if (key == "numchars") {
+            _features.numChars = stoi(tokens[1]);
+        } else if (key == "fontheight") {
+            _features.fontHeight = stof(tokens[1]);
+        } else if (key == "spacingr") {
+            _features.spacingR = stof(tokens[1]);
+        } else if (key == "spacingb") {
+            _features.spacingB = stof(tokens[1]);
+        } else if (key == "proceduretype") {
+            _features.procedureType = parseProcedureType(tokens[1]);
+        } else if (key == "numx") {
+            // A grid of frames is at least one frame across and down.
+            _features.numX = std::max(1, stoi(tokens[1]));
+        } else if (key == "numy") {
+            _features.numY = std::max(1, stoi(tokens[1]));
+        } else if (key == "fps") {
+            _features.fps = stof(tokens[1]);
+        } else if (key == "decal") {
+            _features.decal = stoi(tokens[1]) != 0;
         }
         break;
-    }
 
     case State::UpperLeftCoords:
-        if (!parseCoordLine(tokens, _features.upperLeftCoords, _upperLeftCoordCount)) {
-            _state = State::None;
-        }
-        break;
-
     case State::LowerRightCoords:
-        if (!parseCoordLine(tokens, _features.lowerRightCoords, _lowerRightCoordCount)) {
-            _state = State::None;
-        }
+        processCoordLine(tokens);
         break;
+    }
+}
+
+// A count after the key gives the number of coordinate lines that follow;
+// without one, they run to a line starting with "endlist". A count of 0 or
+// less takes no lines.
+void TxiReader::beginCoords(State state, const std::vector<std::string> &tokens) {
+    const char *countText = tokens.size() < 2 ? "" : tokens[1].c_str();
+    char *end = nullptr;
+    const long count = std::strtol(countText, &end, 10);
+    if (end == countText) {
+        _coordsToEndList = true;
+        _state = state;
+        return;
+    }
+    _coordsToEndList = false;
+    if (count > 0) {
+        _coordLinesLeft = static_cast<int>(std::min<long>(count, INT_MAX));
+        _state = state;
+    }
+}
+
+// Every line of a list is a coordinate. Its numbers are read up to the first
+// that is missing or does not read, and those not read are 0.
+void TxiReader::processCoordLine(const std::vector<std::string> &tokens) {
+    if (_coordsToEndList && boost::starts_with(tokens[0], "endlist")) {
+        _state = State::None;
+        return;
+    }
+    glm::vec3 coord {0.0f};
+    for (size_t i = 0; i < 3 && i < tokens.size(); ++i) {
+        const char *text = tokens[i].c_str();
+        char *end = nullptr;
+        const double value = std::strtod(text, &end);
+        if (end == text) {
+            break;
+        }
+        coord[static_cast<glm::length_t>(i)] = static_cast<float>(value);
+    }
+    auto &coords = _state == State::UpperLeftCoords ? _features.upperLeftCoords : _features.lowerRightCoords;
+    coords.push_back(coord);
+    if (!_coordsToEndList && --_coordLinesLeft == 0) {
+        _state = State::None;
     }
 }
 
 Texture::Blending TxiReader::parseBlending(const std::string &s) const {
-    auto lc = boost::to_lower_copy(s);
-    if (lc == "default") {
-        return Texture::Blending::Default;
-    } else if (lc == "additive") {
+    // The blendings are named in lower case; a name in any other case is not
+    // one.
+    if (s == "additive") {
         return Texture::Blending::Additive;
-    } else if (lc == "punchthrough") {
+    } else if (s == "punchthrough") {
         return Texture::Blending::PunchThrough;
+    } else if (s == "default") {
+        return Texture::Blending::Default;
     } else {
-        warn("TXI: unsupported blending: " + lc);
+        warn("TXI: unsupported blending: " + s);
         return Texture::Blending::None;
     }
 }

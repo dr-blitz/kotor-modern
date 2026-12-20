@@ -29,6 +29,8 @@ constexpr int kNpcPlayer = -1;
 constexpr int kEngineTypeInvalid = -1;
 constexpr float kDefaultFollowDistance = 5.0f;
 constexpr char kObjectTagPlayer[] = "player";
+/** The tag and blueprint of the clothing a creature without a body item is dressed in. */
+constexpr char kDefaultClothingTag[] = "g_a_clothes01";
 constexpr int kNumClasses = 6;
 /** The good/evil value of pure evil, the dark side's end. */
 constexpr int kMinGoodEvil = 0;
@@ -36,6 +38,10 @@ constexpr int kMinGoodEvil = 0;
 constexpr int kMaxGoodEvil = 100;
 /** The good/evil value halfway between the two, neither side's. */
 constexpr int kNeutralGoodEvil = 50;
+/** The highest good/evil value on the dark side. */
+constexpr int kDarkSideMaxGoodEvil = 40;
+/** The lowest good/evil value on the light side. */
+constexpr int kLightSideMinGoodEvil = 60;
 /**
  * The tops of the dark side's good/evil bands, from the most evil up: a
  * portrait or head has a variant for each, and the TSL body's evil texture
@@ -44,7 +50,7 @@ constexpr int kNeutralGoodEvil = 50;
 constexpr int kVeryVeryVeryEvilMaxGoodEvil = 10;
 constexpr int kVeryVeryEvilMaxGoodEvil = 20;
 constexpr int kVeryEvilMaxGoodEvil = 30;
-constexpr int kEvilMaxGoodEvil = 40;
+constexpr int kEvilMaxGoodEvil = kDarkSideMaxGoodEvil;
 /**
  * The bottoms of the light side's good/evil bands, from the least good up: a
  * TSL head has a variant for each.
@@ -91,7 +97,11 @@ constexpr glm::vec3 kTSLTravelRefusedTextColor {0.4f, 0.4f, 0.3f};
 
 /** KotOR's in-game screens show plain values in blue. */
 constexpr glm::vec3 kK1ColorBlue = glm::vec3(0.0f, 0.66f, 0.98f);
-/** KotOR: a workbench button's text with nothing to act on. */
+/**
+ * KotOR's in-game screens show disabled text in dark blue, the colour a
+ * disabled label's or button's text takes too, and a workbench button's with
+ * nothing to act on.
+ */
 constexpr glm::vec3 kK1ColorDisabledText = glm::vec3(0.0f, 0.33f, 0.49f);
 /** KotOR: a workbench button's frame with something to act on. */
 constexpr glm::vec3 kK1ColorEnabledIcon = glm::vec3(1.0f);
@@ -110,7 +120,7 @@ constexpr glm::vec3 kTSLColorNewHighlight = glm::vec3(0.7f, 0.7f, 0.6f);
 constexpr glm::vec3 kTSLColorUpgradeText = glm::vec3(0.0f, 0.66f, 0.98f);
 /** The border colour of the entries on TSL's crafting screens. */
 constexpr glm::vec3 kTSLColorUpgradeBorder = glm::vec3(0.0f, 0.33f, 0.5f);
-/** The text colour of an entry that can't be chosen on TSL's crafting screens. */
+/** The colour of disabled text on TSL's in-game screens, as a crafting entry's that can't be chosen. */
 constexpr glm::vec3 kTSLColorDisabledText = glm::vec3(0.4f, 0.4f, 0.3f);
 /** TSL's interface green: frames, and the colour a message box takes when it closes. */
 constexpr glm::vec3 kTSLColorNewGreen = glm::vec3(0.05f, 0.35f, 0.27f);
@@ -120,11 +130,44 @@ constexpr glm::vec3 kTSLColorDarkGold = glm::vec3(0.31f, 0.25f, 0.09f);
 constexpr glm::vec3 kTSLColorNewText = glm::vec3(0.1f, 0.7f, 0.55f);
 /** The colour of raised values, and lowered costs, on TSL's in-game screens. */
 constexpr glm::vec3 kTSLColorBonus = glm::vec3(0.95f, 0.66f, 0.3f);
+/** The yellow KotOR's in-game screens light the active entry in, and both titles show a save made with cheats in. */
+constexpr glm::vec3 kColorYellow = kK1ColorYellow;
+/** The green KotOR's in-game screens show raised values in, and both titles healing. */
+constexpr glm::vec3 kColorGreen = kK1ColorGreen;
+/**
+ * The colour of a value an in-game screen shows raised (\p change above 0),
+ * lowered (below 0) or as it is (0).
+ */
+inline glm::vec3 bonusPenaltyColor(bool tsl, int change) {
+    if (change > 0) {
+        return tsl ? kTSLColorBonus : kK1ColorGreen;
+    }
+    if (change < 0) {
+        return kTSLColorRed;
+    }
+    return tsl ? kTSLColorNewText : kK1ColorBlue;
+}
+/**
+ * The white both titles' screens give a highlight or border that stands out,
+ * as KotOR's workbench button's frame with something to act on.
+ */
+constexpr glm::vec3 kColorWhite = kK1ColorEnabledIcon;
+/** The colour TSL gives the text of a disabled label or button. */
+constexpr glm::vec3 kTSLColorDisabledControlText = glm::vec3(0.13f, 0.9f, 0.7f);
 
 /** Whether an item joins a matching stack where it lands, or keeps a stack of its own. */
 enum class ItemStacking {
     Join,
     Own
+};
+
+/** The part of the HUD's target menu under the pointer. */
+enum class TargetMenuPart {
+    None,
+    /** The target's name or health bar, which stand for the target itself. */
+    Target,
+    /** The action columns, and the gaps between and above them. */
+    Actions
 };
 
 enum class BackgroundType {

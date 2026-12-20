@@ -228,7 +228,7 @@ function Invoke-TierAScenario {
         '--auto-exposure', '1',
         '--taa', '1',
         '--fxaa', '0',
-        '--logch', '15'
+        '--logsev', 'info'
     ) + @($ExtraArgs) + @('--commands-file', $cmdsPath)
 
     $quoted = Format-QuotedArgs $engineArgs
@@ -249,7 +249,7 @@ function Invoke-TierAScenario {
     Assert-Check ($log -notmatch 'RoutineNotImplementedException') "$Label zero RoutineNotImplementedException throws"
     Assert-Check ($log -notmatch '(?m)^.*\bFATAL\b') "$Label zero FATAL errors"
     foreach ($area in (@($CaptureAreas) + @($LoadOnlyAreas))) {
-        Assert-Check ($log -match ("(?m)Module '" + [regex]::Escape($area) + "' loaded successfully")) "$Label module '$area' loaded cleanly"
+        Assert-Check ($log -match ("(?m)Module '" + [regex]::Escape($area) + "' loaded (successfully|in \d+ ms)")) "$Label module '$area' loaded cleanly"
     }
 
     foreach ($entry in $captureEntries) {

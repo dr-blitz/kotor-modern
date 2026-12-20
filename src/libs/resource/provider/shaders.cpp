@@ -85,6 +85,7 @@ static const std::string kFragPostFXAA = "f_pp_fxaa";
 static const std::string kFragPostBloomExtract = "f_pp_bloomx";
 static const std::string kFragPostBloomCombine = "f_pp_bloomc";
 static const std::string kFragPostSharpenAdaptive = "f_pp_sharpada";
+static const std::string kFragPostGamma = "f_pp_gamma";
 static const std::string kFragPostGaussianBlur13 = "f_pp_gausblur13";
 static const std::string kFragPostGaussianBlur9 = "f_pp_gausblur9";
 static const std::string kFragPostMedianFilter3 = "f_pp_medianfilt3";
@@ -160,6 +161,7 @@ void Shaders::init() {
     auto fragPostBloomExtract = initShader(ShaderType::Fragment, kFragPostBloomExtract);
     auto fragPostBloomCombine = initShader(ShaderType::Fragment, kFragPostBloomCombine);
     auto fragPostSharpenAdaptive = initShader(ShaderType::Fragment, kFragPostSharpenAdaptive);
+    auto fragPostGamma = initShader(ShaderType::Fragment, kFragPostGamma);
     auto fragPostGaussianBlur13 = initShader(ShaderType::Fragment, kFragPostGaussianBlur13);
     auto fragPostGaussianBlur9 = initShader(ShaderType::Fragment, kFragPostGaussianBlur9);
     auto fragPostMedianFilter3 = initShader(ShaderType::Fragment, kFragPostMedianFilter3);
@@ -219,6 +221,7 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::postBloomExtract, initShaderProgram({vertPassthrough, fragPostBloomExtract}));
     _shaderRegistry.add(ShaderProgramId::postBloomCombine, initShaderProgram({vertPassthrough, fragPostBloomCombine}));
     _shaderRegistry.add(ShaderProgramId::postSharpenAdaptive, initShaderProgram({vertPassthrough, fragPostSharpenAdaptive}));
+    _shaderRegistry.add(ShaderProgramId::postGamma, initShaderProgram({vertPassthrough, fragPostGamma}));
     _shaderRegistry.add(ShaderProgramId::postGaussianBlur13, initShaderProgram({vertPassthrough, fragPostGaussianBlur13}));
     _shaderRegistry.add(ShaderProgramId::postGaussianBlur9, initShaderProgram({vertPassthrough, fragPostGaussianBlur9}));
     _shaderRegistry.add(ShaderProgramId::postMedianFilter3, initShaderProgram({vertPassthrough, fragPostMedianFilter3}));
@@ -245,9 +248,7 @@ void Shaders::deinit() {
 }
 
 std::shared_ptr<Shader> Shaders::initShader(ShaderType type, std::string resRef) {
-    debug(
-        str(boost::format("Initializing shader: type=%d resRef='%s'") % static_cast<int>(type) % resRef),
-        LogChannel::Graphics);
+    debug(LogChannel::Graphics, "Initializing shader: type=%d resRef='%s'", static_cast<int>(type), resRef);
 
     std::list<std::string> sources;
 

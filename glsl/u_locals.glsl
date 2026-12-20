@@ -19,6 +19,8 @@ const int FEATURE_MAINTEXARRAY = 1 << 17;
 const int FEATURE_SKINTONE = 1 << 18;
 const int FEATURE_RELIEF = 1 << 19;
 const int FEATURE_MODERN_HDR = 1 << 20;
+const int FEATURE_PUNCHTHROUGH = 1 << 21;
+const int FEATURE_UNSCALEDLIGHTS = 1 << 22;
 
 layout(std140) uniform Locals {
     mat4 uModel;
@@ -30,6 +32,7 @@ layout(std140) uniform Locals {
     vec4 uDiffuseColor;
     vec4 uSelfIllumColor;
     vec4 uForceSightColor;
+    vec4 uIllumination;
     int uFeatureMask;
     int uBumpMapFrame;
     float uBumpMapScale;

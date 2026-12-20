@@ -571,6 +571,16 @@ static void collectRtShadowCasters(const std::vector<MeshSceneNode *> &meshes, R
 static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
 static constexpr float kForceSightFogGrey = 0.65f;
 
+void SceneGraph::takeRenderPipeline(SceneGraph &other) {
+    _renderPipeline = std::move(other._renderPipeline);
+    _renderPipelineSize = other._renderPipelineSize;
+    _renderPipelinePbr = other._renderPipelinePbr;
+    _renderPipelineShadowRes = other._renderPipelineShadowRes;
+    _renderPipelineSsao = other._renderPipelineSsao;
+    _renderPipelineSsr = other._renderPipelineSsr;
+    _renderPipelineLighting = other._renderPipelineLighting;
+}
+
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Targets are sized once, and SSAO/SSR/shadow maps are allocated in init.
     // A change of those, or of Retro versus PBR, builds another pipeline.
@@ -651,6 +661,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                     dynamicType = 1;
                 }
                 light.dynamicType = dynamicType;
+                light.fade = _activeLights[i]->strength();
             }
             if (rtEnabled && rtShadowsOpt) {
                 rtCandidates = rtLightCandidates(globals.lights, globals.numLights);
@@ -1369,9 +1380,11 @@ const SceneGraph::FloorStacking &SceneGraph::floorStacking() const {
         }
     }
     if (stacking.area) {
-        debug("Scene '" + _name + "' lays floors over floors: " +
-              (stacking.rooms.empty() ? std::string("rooms lay floors over one another")
-                                      : std::to_string(stacking.rooms.size()) + " rooms lay floors over their own"));
+        if (stacking.rooms.empty()) {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: rooms lay floors over one another", _name);
+        } else {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: %d rooms lay floors over their own", _name, stacking.rooms.size());
+        }
     }
     _floorStacking = std::move(stacking);
     return *_floorStacking;

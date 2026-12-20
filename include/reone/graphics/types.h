@@ -65,7 +65,12 @@ enum class TextureUsage {
     Font,
     Noise,
     /** The image an area's map is drawn from, at whatever size the map takes. */
-    AreaMap
+    AreaMap,
+    /**
+     * An image drawn as one on a particle, a billboard, grass or the screen,
+     * with a model's main texture's filtering.
+     */
+    Sprite
 };
 
 enum class TextureQuality {
@@ -75,8 +80,10 @@ enum class TextureQuality {
 };
 
 enum class TGADataType {
+    ColorMapped = 1,
     RGBA = 2,
     Grayscale = 3,
+    ColorMapped_RLE = 9,
     RGBA_RLE = 10
 };
 
@@ -126,7 +133,9 @@ enum class BlendMode {
     Normal,
     Additive,
     Lighten,
-    OIT_Transparent
+    OIT_Transparent,
+    /** Colours already multiplied by their alpha: added on over what is behind, which the alpha covers. */
+    Premultiplied
 };
 
 enum class PolygonMode {

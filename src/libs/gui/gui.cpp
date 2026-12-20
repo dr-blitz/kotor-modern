@@ -83,7 +83,7 @@ void GUI::load(const Gff &gui) {
 
 // The effective layout is logged when it changes, so a scripted run can prove
 // where an aspect policy and an anchor put the interface without reading
-// pixels. A resource log entry would need --logch; this one is global.
+// pixels. It is logged on the global channel, which the default logsev writes.
 void GUI::logLayout() {
     const std::string signature = str(boost::format("%d/%d/%d/%.4f/%.4f/%d,%d/%dx%d") %
                                       static_cast<int>(_options.guiAspect) %
@@ -106,8 +106,7 @@ void GUI::loadControl(const resource::generated::GUI_CONTROLS &gui) {
     auto type = Control::getType(gui);
     auto tag = Control::getTag(gui);
     auto parentTag = Control::getParent(gui);
-    debug(str(boost::format("Loading control: type=%s, tag='%s', parent='%s'") % static_cast<int>(type) % tag % parentTag),
-          LogChannel::GUI);
+    debug(LogChannel::GUI, "Loading control: type=%s, tag='%s', parent='%s'", static_cast<int>(type), tag, parentTag);
 
     auto control = newControl(type, tag);
     if (!control) {
@@ -237,6 +236,16 @@ void GUI::setSmallFonts(bool useSmall) {
     }
 }
 
+void GUI::refreshLayout() {
+    applyLayout();
+    // A hook may add or remove controls, so the controls are walked as they
+    // stood when the layout was applied.
+    const auto controls = _controls;
+    for (auto &control : controls) {
+        control->handleLayoutRefreshed();
+    }
+}
+
 GUI::ScalingMode GUI::controlScaling(const Control &control) const {
     auto maybeScaling = _scalingByControlTag.find(control.tag());
     return maybeScaling != _scalingByControlTag.end() ? maybeScaling->second : _scaling;
@@ -321,7 +330,7 @@ bool GUI::handle(const input::Event &event) {
             if (!pressed.handleMouseUp(ctrlCoords.x, ctrlCoords.y, over, event.button.clicks)) {
                 break;
             }
-            debug("Control clicked: " + pressed.tag(), LogChannel::GUI);
+            debug(LogChannel::GUI, "Control clicked: %s", pressed.tag());
             onClick(pressed.tag());
             return pressed.handleClick(ctrlCoords.x, ctrlCoords.y, event.button.clicks);
         }
@@ -438,14 +447,12 @@ bool GUI::handleKeyDown(const input::KeyEvent &key) {
         return false;
     }
     // An arrow the control takes, as a slider's along it, moves the
-    // keyboard nowhere. A chart's focus stepping to the side sounds as it
-    // lands; its steps up and down are silent.
+    // keyboard nowhere. A chart's focus sounds as it lands on another item.
     const IconChain *chart {control.type() == ControlType::IconChain ? static_cast<const IconChain *>(&control) : nullptr};
     const IconChain::Item *chartFocus {chart ? chart->focusedItem() : nullptr};
     if (!control.handleKeyDown(key.code)) {
         moveKeyboard(control, *direction);
-    } else if (chart && (*direction == Control::MoveDirection::Left || *direction == Control::MoveDirection::Right) &&
-               chart->focusedItem() != chartFocus) {
+    } else if (chart && chart->focusedItem() != chartFocus) {
         onEntered(chart->tag());
     }
     return true;
@@ -617,6 +624,9 @@ void GUI::enterListSelection(Control &control) {
     if (control.type() == ControlType::ListBox && static_cast<ListBox &>(control).takeSelectionEntered()) {
         onEntered(control.tag());
     }
+    if (control.type() == ControlType::IconChain && static_cast<IconChain &>(control).takeFocusEntered()) {
+        onEntered(control.tag());
+    }
 }
 
 void GUI::enterList(Control &control, const glm::ivec2 &coords) {
@@ -751,17 +761,30 @@ void GUI::render() {
         if (!_rootControl) {
             return;
         }
-        std::queue<std::pair<std::reference_wrapper<Control>, glm::ivec2>> controls;
-        controls.push({*_rootControl, renderOffset(_rootControl->get())});
-        while (!controls.empty()) {
-            auto &[controlWrapper, offset] = controls.front();
-            auto &control = controlWrapper.get();
-            control.render({_options.width, _options.height}, offset, pass);
-            for (auto &child : control.children()) {
-                controls.push({child, renderOffset(child)});
+        const glm::ivec2 screenSize {_options.width, _options.height};
+        auto renderControls = [this, &screenSize, &pass]() {
+            std::queue<std::pair<std::reference_wrapper<Control>, glm::ivec2>> controls;
+            controls.push({*_rootControl, renderOffset(_rootControl->get())});
+            while (!controls.empty()) {
+                auto &[controlWrapper, offset] = controls.front();
+                auto &control = controlWrapper.get();
+                control.render(screenSize, offset, pass);
+                for (auto &child : control.children()) {
+                    controls.push({child, renderOffset(child)});
+                }
+                controls.pop();
             }
-            controls.pop();
+        };
+        if (!_clipToRoot) {
+            renderControls();
+            return;
         }
+        const Control &root = _rootControl->get();
+        const glm::ivec2 offset = renderOffset(root);
+        const auto &extent = root.extent();
+        withScissorRect(_graphicsSvc.context, screenSize,
+                        {extent.left + offset.x, extent.top + offset.y, extent.width, extent.height},
+                        renderControls);
     });
 }
 
@@ -869,7 +892,7 @@ std::unique_ptr<Control> GUI::newControl(
         control = std::make_unique<IconChain>(*this, _sceneGraphs, _graphicsSvc, _resourceSvc);
         break;
     default:
-        debug("Unsupported control type: " + std::to_string(static_cast<int>(type)), LogChannel::GUI);
+        debug(LogChannel::GUI, "Unsupported control type: %d", static_cast<int>(type));
         return nullptr;
     }
 

@@ -71,17 +71,21 @@ void main() {
         vec3 lightDir = lightPos / max(1e-4, lightDist);
         float diff = max(0.0, dot(normal, lightDir));
         float attenuation = lightAttenuationQuadratic(uLights[i], lightDist);
-        vec3 lightColor = uLights[i].color.rgb;
+        vec3 lightColor = lightScale(uLights[i], isFeatureEnabled(FEATURE_UNSCALEDLIGHTS)) * uLights[i].color.rgb;
         if (uLights[i].ambientOnly) {
-            ambient += uLights[i].multiplier * attenuation * uAmbientColor.rgb * lightColor;
+            ambient += attenuation * uAmbientColor.rgb * lightColor;
         } else {
-            diffuse += uLights[i].multiplier * diff * attenuation * uDiffuseColor.rgb * lightColor;
+            diffuse += diff * attenuation * uDiffuseColor.rgb * lightColor;
         }
     }
     float shadow = isFeatureEnabled(FEATURE_SHADOWS)
                        ? getShadow(viewPos, fragPosWorld.xyz, normal, sShadowMap, sShadowMapCube)
                        : 0.0;
-    vec3 color = min(vec3(1.0), (ambient + (1.0 - shadow) * max(vec3(0.0), diffuse))) * mainTexSample.rgb;
+    vec3 lighting = min(vec3(1.0), (ambient + (1.0 - shadow) * max(vec3(0.0), diffuse)));
+    if (uIllumination.a > 0.0) {
+        lighting = max(vec3(0.0), lighting + 2.0 * uIllumination.rgb - 1.0);
+    }
+    vec3 color = lighting * mainTexSample.rgb;
     if (uForceSight != 0) {
         color = forceSightGrey(color);
     } else if (isFeatureEnabled(FEATURE_ENVMAP)) {

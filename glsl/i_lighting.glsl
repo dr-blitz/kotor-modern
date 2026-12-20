@@ -13,3 +13,9 @@ float lightAttenuationModern(Light light, float distance) {
     float window = pow(max(0.0, 1.0 - d4), 2.0);
     return base * window;
 }
+
+// A light shines at its colour times its multiplier, or, on a surface whose
+// lights are unscaled, times only how far it has faded in.
+float lightScale(Light light, bool unscaled) {
+    return unscaled ? light.fade : light.multiplier;
+}

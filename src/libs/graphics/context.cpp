@@ -41,6 +41,55 @@ static constexpr GLenum kColorAttachments[] {
     GL_COLOR_ATTACHMENT6,
     GL_COLOR_ATTACHMENT7};
 
+static const char *describeDebugType(GLenum type) {
+    switch (type) {
+    case GL_DEBUG_TYPE_ERROR:
+        return "error";
+    case GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR:
+        return "deprecated";
+    case GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR:
+        return "undefined behaviour";
+    case GL_DEBUG_TYPE_PORTABILITY:
+        return "portability";
+    case GL_DEBUG_TYPE_PERFORMANCE:
+        return "performance";
+    default:
+        return "other";
+    }
+}
+
+static void GLAD_API_PTR onDebugMessage(GLenum, GLenum type, GLuint id, GLenum severity, GLsizei, const GLchar *message, const void *) {
+    const char *format = "GL %s %u: %s";
+    const char *typeName = describeDebugType(type);
+    switch (severity) {
+    case GL_DEBUG_SEVERITY_HIGH:
+        error(LogChannel::Graphics, format, typeName, id, message);
+        break;
+    case GL_DEBUG_SEVERITY_MEDIUM:
+        warn(LogChannel::Graphics, format, typeName, id, message);
+        break;
+    // Low-severity messages are the driver's hints, kept with notifications so
+    // a log at the default level holds only its errors and warnings.
+    case GL_DEBUG_SEVERITY_LOW:
+    case GL_DEBUG_SEVERITY_NOTIFICATION:
+    default:
+        debug(LogChannel::Graphics, format, typeName, id, message);
+        break;
+    }
+}
+
+static void enableDebugOutput() {
+    if (!GLAD_GL_KHR_debug) {
+        warn("No GL debug output: the driver does not support KHR_debug", LogChannel::Graphics);
+        return;
+    }
+    glEnable(GL_DEBUG_OUTPUT);
+    // The callback runs inside the GL call that raised the message, so its
+    // line lands among the ones logged by the work that caused it.
+    glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+    glDebugMessageCallback(onDebugMessage, nullptr);
+}
+
 void Context::init() {
     if (_inited) {
         return;
@@ -64,6 +113,9 @@ void Context::init() {
                                          "  GL_VENDOR: %s\n"
                                          "  Ensure your graphics driver supports OpenGL 4.0 Core Profile.") %
                                      versionStr % rendererStr % vendorStr));
+    }
+    if (_options.debugOutput) {
+        enableDebugOutput();
     }
 
     int maxBuffers;
@@ -230,6 +282,16 @@ std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
     auto texture = std::make_shared<Texture>("screenshot", TextureType::TwoDim, Texture::Properties {});
     texture->setPixels(width, height, PixelFormat::RGB8, Texture::Layer {pixels});
     return texture;
+}
+
+void Context::copyBackBuffer(Texture &destination) {
+    _readFramebuffer.reset();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glReadBuffer(GL_BACK);
+    bindTexture(destination);
+    // From the viewport's corner.
+    const glm::ivec4 corner = _viewports.empty() ? glm::ivec4(0) : _viewports.top();
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, corner.x, corner.y, destination.width(), destination.height());
 }
 
 void Context::bindUniformBuffer(UniformBuffer &buffer, int index) {
@@ -522,6 +584,10 @@ void Context::setBlendMode(BlendMode mode) {
         case BlendMode::OIT_Transparent:
             glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
             glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+            break;
+        case BlendMode::Premultiplied:
+            glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
             break;
         case BlendMode::Normal:
         default:

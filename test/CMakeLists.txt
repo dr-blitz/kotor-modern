@@ -56,11 +56,13 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/area.cpp
     ${TESTS_SOURCE_DIR}/game/assigncommand.cpp
     ${TESTS_SOURCE_DIR}/game/avoidance.cpp
+    ${TESTS_SOURCE_DIR}/game/chargenpoints.cpp
     ${TESTS_SOURCE_DIR}/game/cheats.cpp
     ${TESTS_SOURCE_DIR}/game/classselect.cpp
     ${TESTS_SOURCE_DIR}/game/console.cpp
     ${TESTS_SOURCE_DIR}/game/d20/class.cpp
     ${TESTS_SOURCE_DIR}/game/d20/recommended.cpp
+    ${TESTS_SOURCE_DIR}/game/d20/skills.cpp
     ${TESTS_SOURCE_DIR}/game/d20/spells.cpp
     ${TESTS_SOURCE_DIR}/game/conversation.cpp
     ${TESTS_SOURCE_DIR}/game/computer.cpp
@@ -75,6 +77,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/inventorydisturbed.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentweaponsetlabels.cpp
+    ${TESTS_SOURCE_DIR}/game/k1partyarrowmenus.cpp
     ${TESTS_SOURCE_DIR}/game/effect.cpp
     ${TESTS_SOURCE_DIR}/game/entrylifecycle.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymap.cpp
@@ -118,6 +121,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/runscriptvar.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
+    ${TESTS_SOURCE_DIR}/game/idlecycle.cpp
     ${TESTS_SOURCE_DIR}/game/sharedpresentation.cpp
     ${TESTS_SOURCE_DIR}/game/spitempresentation.cpp
     ${TESTS_SOURCE_DIR}/game/statussummary.cpp
@@ -141,6 +145,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/format/tpcreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/shadersemantics.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/txireader.cpp
+    ${TESTS_SOURCE_DIR}/graphics/imagequad.cpp
     ${TESTS_SOURCE_DIR}/graphics/keyframetrack.cpp
     ${TESTS_SOURCE_DIR}/graphics/vulkanprobe.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
@@ -214,10 +219,13 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/fileutil.cpp
     ${TESTS_SOURCE_DIR}/system/hexutil.cpp
     ${TESTS_SOURCE_DIR}/system/logger.cpp
+    ${TESTS_SOURCE_DIR}/system/lognames.cpp
+    ${TESTS_SOURCE_DIR}/system/logspec.cpp
     ${TESTS_SOURCE_DIR}/system/smallset.cpp
     ${TESTS_SOURCE_DIR}/system/smallvector.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileinput.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileoutput.cpp
+    ${TESTS_SOURCE_DIR}/system/stream/filereader.cpp
     ${TESTS_SOURCE_DIR}/system/stream/memoryinput.cpp
     ${TESTS_SOURCE_DIR}/system/stream/memoryoutput.cpp
     ${TESTS_SOURCE_DIR}/system/stringbuilder.cpp
@@ -226,6 +234,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/textreader.cpp
     ${TESTS_SOURCE_DIR}/system/textwriter.cpp
     ${TESTS_SOURCE_DIR}/system/threadpool.cpp
+    ${TESTS_SOURCE_DIR}/system/threadutil.cpp
     ${TESTS_SOURCE_DIR}/system/timer.cpp
     ${TESTS_SOURCE_DIR}/system/unicodeutil.cpp
     ${TESTS_SOURCE_DIR}/tools/lip/audioanalyzer.cpp
@@ -295,7 +304,6 @@ if(REONE_MODERN_TESTS)
         ${TESTS_SOURCE_DIR}/fixtures/resource.cpp
         ${TESTS_SOURCE_DIR}/fixtures/scene.cpp
         ${TESTS_SOURCE_DIR}/scene/pbrpostprocessing.cpp
-        ${TESTS_SOURCE_DIR}/game/options.cpp
         ${TESTS_SOURCE_DIR}/apps/engine/optionsparser.cpp
         ${TESTS_SOURCE_DIR}/apps/engine/frametrace.cpp
         ${TESTS_SOURCE_DIR}/gui/layout.cpp

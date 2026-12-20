@@ -20,6 +20,7 @@
 #include <array>
 #include <optional>
 
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/types.h"
 #include "reone/input/event.h"
@@ -385,10 +386,19 @@ public:
     void setHilightFill(std::string resRef);
     /** Sets the hilight's fill to \p texture; none takes the fill away. */
     void setHilightFill(std::shared_ptr<graphics::Texture> texture);
+    /** Sets how the hilight's fill covers the area inside its frame; a control without a hilight gets one with no pieces. */
+    void setHilightFillStyle(Border::FillStyle style);
     void setHilightFillTransform(Border::FillTransform transform);
     void setHilightOverBorder(bool enabled) { _hilightOverBorder = enabled; }
     void setPadding(int padding);
     void setSceneName(std::string name);
+    /**
+     * Draws the control's scene at \p size, in the GUI's units, and shows it
+     * stretched over the control; none draws it at the control's size. A
+     * view whose size changes draws at one size, so its scene's render
+     * targets are not made again.
+     */
+    void setSceneRenderSize(std::optional<glm::ivec2> size) { _sceneRenderSize = std::move(size); }
     /** Sets the text the tooltip shows while the pointer rests on the control; empty for none. */
     void setTooltip(std::string text) { _tooltip = std::move(text); }
     void setText(Text text);
@@ -466,7 +476,7 @@ public:
      * over the control clicks it.
      *
      * @param over whether the pointer is over the control
-     * @param clicks the number of clicks the release ends
+     * @param clicks 2 when the release ends a double click, 1 otherwise
      * @return whether the release clicks the control
      */
     virtual bool handleMouseUp(int x, int y, bool over, int clicks) { return over; }
@@ -478,8 +488,21 @@ public:
     void setOnClick(std::function<void()> fn) { _onClick = std::move(fn); }
     void setOnSelectionChanged(std::function<void(bool)> fn) { _onSelectedChanged = std::move(fn); }
     void setOnMouseWheel(std::function<void(int, int)> fn) { _onMouseWheel = std::move(fn); }
+    /**
+     * Sets how the owner of this control places it again each time the GUI
+     * lays its controls out again, once the layout is done: a control the
+     * owner placed, or one whose extent the owner changed after the layout.
+     */
+    void setOnLayoutRefreshed(std::function<void()> fn) { _onLayoutRefreshed = std::move(fn); }
 
     // END Event listeners
+
+    /** The GUI laid its controls out again; the owner places this control again. */
+    void handleLayoutRefreshed() {
+        if (_onLayoutRefreshed) {
+            _onLayoutRefreshed();
+        }
+    }
 
 protected:
     IGUI &_gui;
@@ -508,6 +531,7 @@ protected:
     std::shared_ptr<Border> _hilight;
     Text _text;
     std::string _sceneName;
+    std::optional<glm::ivec2> _sceneRenderSize;
     /** The text the tooltip shows for the control; empty for none. */
     std::string _tooltip;
     int _padding {0};
@@ -547,6 +571,7 @@ protected:
     std::function<void()> _onClick;
     std::function<void(bool)> _onSelectedChanged;
     std::function<void(int, int)> _onMouseWheel;
+    std::function<void()> _onLayoutRefreshed;
 
     // END Event listeners
 
@@ -581,6 +606,32 @@ protected:
                       BorderRenderPart part = BorderRenderPart::All,
                       bool pulsing = false,
                       const std::optional<glm::vec3> &color = std::nullopt);
+
+    /** Quads of one art, colour, alpha mode and frame, drawn in one call; without art, plain quads. */
+    struct ImageBatch {
+        graphics::Texture *texture {nullptr};
+        glm::vec4 color {1.0f};
+        /** Whether the art is drawn with its alpha sharpened (ImageAlphaMode::Sharpen). */
+        bool sharpen {false};
+        int frame {0};
+        std::vector<graphics::ImageQuad> quads;
+    };
+    /** The batches of a border, in the order renderBorder draws them. */
+    struct BorderBatches {
+        ImageBatch corners;
+        ImageBatch edges;
+        ImageBatch fill;
+    };
+
+    /** What renderBorder draws for the same arguments, without drawing it. */
+    BorderBatches borderBatches(const Border &border,
+                                const glm::ivec2 &offset,
+                                const glm::ivec2 &size,
+                                BorderRenderPart part = BorderRenderPart::All,
+                                bool pulsing = false,
+                                const std::optional<glm::vec3> &color = std::nullopt) const;
+    /** Draws \p batch, unless it has no quads. */
+    static void drawImageBatch(const ImageBatch &batch, scene::IRenderPass &pass);
 
     /**
      * The size of frame or fill art at the frame's scale: the whole image,

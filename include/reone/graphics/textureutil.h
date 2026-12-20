@@ -25,6 +25,9 @@ namespace graphics {
 
 void convertGridTextureToArray(Texture &texture, int numX, int numY);
 
+/** Makes a texture of frames one image, its first frame. */
+void keepFirstFrame(Texture &texture);
+
 /**
  * Unpacks the DXT1 or DXT5 \p layer of a \p width by \p height image into
  * RGB8 or RGBA8 pixels, the format of which it stores in \p dstFormat.
@@ -46,6 +49,15 @@ int getCycleFrame(const Texture &texture, double time);
 glm::ivec2 getImageSize(const Texture &texture);
 
 Texture::Properties getTextureProperties(TextureUsage usage);
+
+/**
+ * A copy of the 2D \p texture's image in RGBA8, with \p properties, in which
+ * every fully transparent pixel takes the colour of the nearest visible
+ * pixels, so that the image filtered shows no colour its transparency hides.
+ * Null when the texture is not 2D or has no alpha or no pixels to copy. The
+ * copy is not yet initialized.
+ */
+std::shared_ptr<Texture> copyFillingHiddenColor(const Texture &texture, Texture::Properties properties);
 
 inline bool isCompressed(PixelFormat format) {
     return format == PixelFormat::DXT1 || format == PixelFormat::DXT5;

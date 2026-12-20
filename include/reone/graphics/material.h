@@ -72,9 +72,21 @@ public:
     /** The bone palette of the previous frame (kMaxBones entries); the current one when null. */
     const std::vector<glm::mat4> *prevBones {nullptr};
 
+    /**
+     * An object's illumination colour, such as the tint colour of a
+     * placeable or door: the lighting is moved by twice the colour less one,
+     * so 0.5 leaves it as it is. Off while alpha is 0.
+     */
+    glm::vec4 illumination {0.0f};
+
     bool staticObject {false};
     bool affectedByShadows {false};
     bool affectedByFog {false};
+    /**
+     * Whether lights shine on the surface at their colour times how far they
+     * have faded in, leaving out their multiplier.
+     */
+    bool unscaledLights {false};
 
     std::optional<BlendMode> blending;
     std::optional<FaceCullMode> faceCulling;
@@ -91,6 +103,9 @@ public:
         }
         return it->second;
     }
+
+    /** The shader features (UniformsFeatureFlags) the material is drawn with. */
+    int featureMask() const;
 };
 
 } // namespace graphics

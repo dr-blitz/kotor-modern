@@ -272,6 +272,13 @@ public:
     /** Every control loaded afterwards draws its text in \p color while selected. */
     virtual void setSelectedTextColor(glm::vec3 color) = 0;
     virtual void setBackground(std::shared_ptr<graphics::Texture> texture) = 0;
+    /**
+     * Sets whether the controls are drawn clipped to the root control's
+     * extent, as a panel is drawn inside its own extent. Off unless set.
+     * The clip holds while a control draws its 3D view off screen too, so
+     * a panel clipped this way must not hold a 3D view.
+     */
+    virtual void setClipToRoot(bool clip) = 0;
 
     /** Whether the texts show the small variants of their fonts rather than the large ones. */
     virtual bool smallFonts() const = 0;
@@ -281,7 +288,8 @@ public:
     /**
      * Reapplies the layout after authored geometry or the resolution changed.
      * Controls added in screen coordinates keep the place their owner gave
-     * them.
+     * them; then every control's owner places it again (see
+     * Control::setOnLayoutRefreshed).
      */
     virtual void refreshLayout() = 0;
 
@@ -463,15 +471,17 @@ public:
 
     void setBackground(std::shared_ptr<graphics::Texture> texture) override;
 
+    void setClipToRoot(bool clip) override {
+        _clipToRoot = clip;
+    }
+
     bool smallFonts() const override {
         return _smallFonts;
     }
 
     void setSmallFonts(bool useSmall) override;
 
-    void refreshLayout() override {
-        applyLayout();
-    }
+    void refreshLayout() override;
 
     std::unique_ptr<Control> newControl(ControlType type, std::string tag) override;
 
@@ -505,6 +515,8 @@ private:
     /** The layout last logged, so the line is written on change only. */
     std::string _loggedLayout;
     std::shared_ptr<graphics::Texture> _background;
+    /** The controls are drawn clipped to the root control's extent. */
+    bool _clipToRoot {false};
     std::unordered_map<std::string, ScalingMode> _scalingByControlTag;
     /** Where the pointer last moved to, in screen coordinates. */
     glm::ivec2 _pointerPosition {0};
@@ -622,7 +634,7 @@ private:
      * selected. Nothing changes where the links lead to no control.
      */
     void moveKeyboard(const Control &control, Control::MoveDirection direction);
-    /** A list the pointer acted on is entered when the pointer moved its selection to another row. */
+    /** A list or chart the pointer acted on is entered when the pointer moved its selection or focus to another row or item. */
     void enterListSelection(Control &control);
     /**
      * A list the pointer moves on at \p coords, control-space, is entered when

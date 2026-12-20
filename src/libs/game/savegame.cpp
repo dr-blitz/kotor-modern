@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <sstream>
 
+#include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 #include "reone/game/portraits.h"
 #include "reone/game/savedgame.h"
@@ -362,7 +363,6 @@ void Game::finalizeSaveRequest(const SaveRequest &request, SaveResult result) {
             warn("Save terminal observer failed: " + std::string(e.what()));
         }
     }
-    Logger::instance.flush();
 }
 
 SaveMetadataInput Game::buildSaveMetadata(const SaveRequest &request) const {
@@ -689,8 +689,7 @@ bool Game::autosavesOnEntering(const std::string &module) {
     case resource::ModuleAutosave::Always:
         return true;
     case resource::ModuleAutosave::WhenEnabledAndDue:
-        // The player's autosave option has no setting yet and stays on.
-        return due;
+        return due && autoSave();
     case resource::ModuleAutosave::WhenDue:
         return due;
     case resource::ModuleAutosave::Never:
